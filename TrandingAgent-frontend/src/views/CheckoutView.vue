@@ -9,15 +9,16 @@ import {
   MessageCircle,
   ShieldCheck,
   Store,
-  Ticket,
   Truck,
 } from 'lucide-vue-next'
 import Avatar from '@/components/Avatar.vue'
 import ProductArt from '@/components/ProductArt.vue'
 import { campusSpots } from '@/data/mock'
 import { money, useMarketStore } from '@/stores/market'
+import { storeToRefs } from 'pinia'
 const market = useMarketStore()
 const { buyProduct, productById, toast, userById } = market
+const { me } = storeToRefs(market)
 
 const route = useRoute()
 const router = useRouter()
@@ -29,19 +30,21 @@ const method = ref<'校内面交' | '自提'>('校内面交')
 const spot = ref(campusSpots[0]!)
 const room = ref('')
 const note = ref('')
-const phone = ref('138 6721 0043')
-const useCoupon = ref(true)
+const phone = ref(me.value.phone ?? '')
 
-const coupon = 5
-const total = computed(() => Math.max(0, (product.value?.price ?? 0) - (useCoupon.value ? coupon : 0)))
+const total = computed(() => product.value?.price ?? 0)
 
-function submit() {
+async function submit() {
   if (!product.value) return
   if (method.value === '自提' && !room.value.trim()) return toast('请填写自提宿舍楼与房间号', 'warn')
   const location = method.value === '校内面交' ? spot.value : `自提 · ${room.value.trim()}`
-  const order = buyProduct(product.value, method.value, location, note.value.trim())
-  toast('下单成功，等待卖家确认')
-  router.push(`/order/${order.id}`)
+  try {
+    const order = await buyProduct(product.value, method.value, location, note.value.trim())
+    toast('下单成功，等待卖家确认')
+    router.push(`/order/${order.id}`)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '下单失败，请稍后重试', 'warn')
+  }
 }
 </script>
 
@@ -165,7 +168,7 @@ function submit() {
           <div class="grid gap-4 sm:grid-cols-2">
             <div>
               <label class="label">联系人</label>
-              <input :value="'林知夏'" class="field bg-haze2/40" readonly />
+              <input :value="me.name" class="field bg-haze2/40" readonly />
             </div>
             <div>
               <label class="label" for="phone">手机号</label>
@@ -208,15 +211,6 @@ function submit() {
               <span>平台服务费</span>
               <span class="font-mono text-teal">¥0</span>
             </div>
-            <label class="flex cursor-pointer items-center justify-between text-ink2">
-              <span class="flex items-center gap-1.5">
-                <Ticket :size="13" class="text-cyan" /> 校园新人券
-              </span>
-              <span class="flex items-center gap-2">
-                <span class="font-mono text-azure">-¥{{ coupon }}</span>
-                <input v-model="useCoupon" type="checkbox" class="accent-azure" />
-              </span>
-            </label>
           </div>
           <div class="mt-4 flex items-end justify-between border-t border-dashed border-ink/20 pt-4">
             <span class="text-[12px] text-ink3">合计</span>

@@ -18,6 +18,20 @@ export interface User {
   joined: string
   sold: number
   rating: number
+  banned?: boolean
+  account?: string
+  phone?: string
+  email?: string
+  avatarUrl?: string
+}
+
+export interface ProductImage {
+  objectKey: string
+  thumbObjectKey?: string
+  url: string
+  thumbUrl?: string
+  width?: number
+  height?: number
 }
 
 export interface Product {
@@ -36,6 +50,7 @@ export interface Product {
   likes: number
   status: ProductStatus
   seed: number
+  images?: ProductImage[]
 }
 
 export interface TimelineStep {
@@ -192,6 +207,22 @@ export interface NegotiationLane {
   maxRounds: number
   messages: LaneRound[]
   health: string[]
+}
+
+/** 卖家视角：自己商品被小谦议价的那一路记录 */
+export interface SellerNegotiation {
+  laneId: string
+  taskId: string
+  productId: string
+  buyerId: string
+  taskTitle: string
+  status: LaneStatus
+  startPrice: number
+  price: number
+  rounds: number
+  maxRounds: number
+  messages: LaneRound[]
+  updatedAt: string
 }
 
 /** 审核 Agent 的检查结论 */

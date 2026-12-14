@@ -6,6 +6,7 @@ import App from './App.vue'
 import router from './router'
 import { useErrorStore } from '@/stores/error'
 import { useMarketStore } from '@/stores/market'
+import { useAgentStore } from '@/stores/agent'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -40,3 +41,13 @@ window.addEventListener('error', (event) => {
 })
 
 app.mount('#app')
+
+/** 启动即从后端拉取全量业务数据，随后订阅小谦实时流 */
+const agent = useAgentStore(pinia)
+market
+  .bootstrap()
+  .then(() => agent.ensureAgentLoop())
+  .catch((error) => {
+    errors.report(error, 'app:bootstrap')
+    market.toast('后端连接失败，请确认服务已启动（8080）', 'warn')
+  })

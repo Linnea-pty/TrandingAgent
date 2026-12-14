@@ -1,0 +1,58 @@
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: always
+
+spring:
+  application:
+    name: TradingAgent
+  config:
+    # 从项目根目录或后端目录的 .env 读取数据库账号密码与模型 Key
+    import: optional:file:./.env[.properties],optional:file:./TradingAgent-backend/.env[.properties]
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:tranding}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&rewriteBatchedStatements=true
+    username: ${DB_USERNAME:tranding}
+    password: ${DB_PASSWORD:tranding}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+      encoding: UTF-8
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 30MB
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: assign_id
+
+app:
+  demo-user-id: ${DEMO_USER_ID:u0}
+  ai:
+    api-key: ${OPENAI_API_KEY:}
+    base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    model: ${OPENAI_MODEL:gpt-4o-mini}
+    timeout-seconds: 30
+  agent:
+    round-interval-ms: 3000
+    max-rounds: 8
+  storage:
+    root: ./uploads
+    public-prefix: /uploads
+    max-size-mb: 5
+    max-dimension: 1600
+
+logging:
+  level:
+    com.linnea.tradingagent: info
+    org.mybatis: warn

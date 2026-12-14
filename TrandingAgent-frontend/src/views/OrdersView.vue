@@ -45,8 +45,20 @@ function counterpart(orderId: string) {
   return userById(side.value === 'buy' ? o.sellerId : o.buyerId)
 }
 
-function confirm(orderId: string) {
-  advanceOrder(orderId)
+async function confirm(orderId: string) {
+  try {
+    await advanceOrder(orderId)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
+}
+
+async function cancel(orderId: string) {
+  try {
+    await cancelOrder(orderId)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 </script>
 
@@ -183,7 +195,7 @@ function confirm(orderId: string) {
                 <button
                   v-if="o.status === '待确认'"
                   class="btn btn-ghost btn-sm !px-3 !py-1 !text-[11px] !text-ink3"
-                  @click="cancelOrder(o.id)"
+                  @click="cancel(o.id)"
                 >
                   取消
                 </button>

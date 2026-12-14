@@ -5,7 +5,7 @@ import type { Banner } from '@/types'
 
 import { useMarketStore } from '@/stores/market'
 const market = useMarketStore()
-const { state, toast } = market
+const { addBanner, addNotice, removeBanner, removeNotice, saveBanner, state, toast, toggleBanner } = market
 
 const toneMap: Record<string, string> = {
   teal: 'bg-teal',
@@ -15,43 +15,55 @@ const toneMap: Record<string, string> = {
 const online = computed(() => state.banners.filter((b) => b.on).length)
 const draftNotice = ref('')
 
-function saveBanner(b: Banner) {
-  if (!b.title.trim()) return toast('轮播标题不能为空', 'warn')
-  toast('轮播图配置已保存')
+async function persistBanner(b: Banner) {
+  try {
+    await saveBanner(b)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '保存失败，请稍后重试', 'warn')
+  }
 }
 
-function toggleBanner(b: Banner) {
-  b.on = !b.on
-  toast(b.on ? '轮播图已上线' : '轮播图已下线', b.on ? 'ok' : 'warn')
+async function switchBanner(b: Banner) {
+  try {
+    await toggleBanner(b)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function addBanner() {
-  state.banners = [
-    ...state.banners,
-    { id: `b${Date.now()}`, title: '新的校园活动', sub: '在这里填写活动说明', tone: 'teal', on: false },
-  ]
-  toast('已新增一张轮播图草稿')
+async function createBanner() {
+  try {
+    await addBanner()
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '新增失败，请稍后重试', 'warn')
+  }
 }
 
-function removeBanner(id: string) {
-  state.banners = state.banners.filter((b) => b.id !== id)
-  toast('轮播图已删除', 'warn')
+async function dropBanner(id: string) {
+  try {
+    await removeBanner(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'warn')
+  }
 }
 
-function addNotice() {
+async function publishNotice() {
   const text = draftNotice.value.trim()
   if (!text) return toast('请输入公告内容', 'warn')
-  state.notices = [
-    { id: `n${Date.now()}`, text, time: '刚刚发布' },
-    ...state.notices,
-  ]
-  draftNotice.value = ''
-  toast('公告已发布，首页跑马灯会立即更新')
+  try {
+    await addNotice(text)
+    draftNotice.value = ''
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '发布失败，请稍后重试', 'warn')
+  }
 }
 
-function removeNotice(id: string) {
-  state.notices = state.notices.filter((n) => n.id !== id)
-  toast('公告已撤下', 'warn')
+async function dropNotice(id: string) {
+  try {
+    await removeNotice(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '撤下失败，请稍后重试', 'warn')
+  }
 }
 </script>
 
@@ -64,7 +76,7 @@ function removeNotice(id: string) {
           <h2 class="flex items-center gap-1.5 font-serif text-[15px] font-semibold"><ImagePlus :size="15" class="text-ink3" /> 首页轮播</h2>
           <p class="mt-1 font-mono text-[9px] uppercase tracking-widest text-ink3">{{ online }} / {{ state.banners.length }} 张在线</p>
         </div>
-        <button class="btn btn-primary btn-sm" @click="addBanner"><Plus :size="13" /> 新增轮播</button>
+        <button class="btn btn-primary btn-sm" @click="createBanner"><Plus :size="13" /> 新增轮播</button>
       </div>
 
       <div class="mt-4 space-y-2.5">
@@ -91,7 +103,7 @@ function removeNotice(id: string) {
               :class="b.on ? 'bg-teal' : 'bg-ink/20'"
               role="switch"
               :aria-checked="b.on"
-              @click="toggleBanner(b)"
+              @click="switchBanner(b)"
             >
               <span
                 class="absolute top-0.5 h-5 w-5 rounded-full bg-haze shadow transition-all"
@@ -100,10 +112,10 @@ function removeNotice(id: string) {
             </button>
 
             <div class="flex gap-1">
-              <button class="btn btn-ghost btn-sm !px-2 !py-1 !text-[10px]" @click="saveBanner(b)">
+              <button class="btn btn-ghost btn-sm !px-2 !py-1 !text-[10px]" @click="persistBanner(b)">
                 <Save :size="10" /> 保存
               </button>
-              <button class="btn btn-ghost btn-sm !px-2 !py-1 !text-[10px] !text-azure" @click="removeBanner(b.id)">
+              <button class="btn btn-ghost btn-sm !px-2 !py-1 !text-[10px] !text-azure" @click="dropBanner(b.id)">
                 <Trash2 :size="10" />
               </button>
             </div>
@@ -123,9 +135,9 @@ function removeNotice(id: string) {
             v-model="draftNotice"
             class="field !py-2 !text-[12px]"
             placeholder="输入新公告，例如「本周六面交点调整」"
-            @keydown.enter="addNotice"
+            @keydown.enter="publishNotice"
           />
-          <button class="btn btn-primary btn-sm shrink-0" @click="addNotice"><Plus :size="13" /></button>
+          <button class="btn btn-primary btn-sm shrink-0" @click="publishNotice"><Plus :size="13" /></button>
         </div>
 
         <ul class="mt-3 space-y-2">
@@ -135,7 +147,7 @@ function removeNotice(id: string) {
               <p class="text-[11.5px] leading-relaxed text-ink2">{{ n.text }}</p>
               <p class="mt-0.5 font-mono text-[9px] text-ink3">{{ n.time }}</p>
             </div>
-            <button class="text-ink3 transition hover:text-azure" aria-label="删除公告" @click="removeNotice(n.id)">
+            <button class="text-ink3 transition hover:text-azure" aria-label="删除公告" @click="dropNotice(n.id)">
               <Trash2 :size="12" />
             </button>
           </li>
@@ -162,7 +174,7 @@ function removeNotice(id: string) {
           </p>
         </div>
         <p class="mt-3 font-mono text-[9px] leading-relaxed text-ink3">
-          提示：线上修改会立即写入本地演示数据，刷新后保留。
+          提示：线上修改会立即写入后端数据库，刷新后保留。
         </p>
       </section>
     </div>

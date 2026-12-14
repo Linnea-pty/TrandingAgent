@@ -28,7 +28,17 @@ const badge = {
 
 <template>
   <span class="relative inline-flex shrink-0">
+    <img
+      v-if="user?.avatarUrl"
+      :src="user.avatarUrl"
+      :alt="user?.name"
+      :title="user?.name"
+      class="rounded-full object-cover ring-1 ring-ink/10"
+      :class="sizes[size]"
+      loading="lazy"
+    />
     <span
+      v-else
       class="inline-grid place-items-center rounded-full font-serif font-bold text-haze ring-1 ring-ink/10"
       :class="sizes[size]"
       :style="{ background: user?.color ?? '#2C4B69' }"

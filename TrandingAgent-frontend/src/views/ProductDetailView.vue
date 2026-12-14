@@ -34,6 +34,8 @@ const reportOpen = ref(false)
 const reportReason = ref('')
 
 const product = computed(() => productById(String(route.params.id)))
+const images = computed(() => product.value?.images ?? [])
+const galleryIndex = computed(() => Math.min(variant.value, Math.max(0, images.value.length - 1)))
 const seller = computed(() => (product.value ? userById(product.value.sellerId) : undefined))
 const discount = computed(() =>
   product.value ? Math.max(0, Math.round((1 - product.value.price / product.value.original) * 100)) : 0,
@@ -64,11 +66,15 @@ function copyLink() {
   toast('商品链接已复制')
 }
 
-function submitReport() {
-  if (!reportReason.value) return
-  reportOpen.value = false
-  toast('举报已提交，运营会在 24 小时内处理', 'warn')
-  reportReason.value = ''
+async function submitReport() {
+  if (!reportReason.value || !product.value) return
+  try {
+    await market.submitReport('商品', `「${product.value.title}」`, reportReason.value)
+    reportOpen.value = false
+    reportReason.value = ''
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '举报提交失败，请稍后重试', 'warn')
+  }
 }
 </script>
 
@@ -92,7 +98,13 @@ function submitReport() {
       <div class="lg:sticky lg:top-32 lg:self-start">
         <div class="relative overflow-hidden rounded-[22px] border border-ink/10 shadow-tag">
           <div class="aspect-[4/3]">
-            <ProductArt :product="product" :variant="variant" />
+            <img
+              v-if="images.length"
+              :src="images[galleryIndex]?.url"
+              :alt="product.title"
+              class="h-full w-full object-cover"
+            />
+            <ProductArt v-else :product="product" :variant="variant" />
           </div>
           <span
             v-if="product.status === 'sold'"
@@ -109,7 +121,20 @@ function submitReport() {
           </div>
         </div>
 
-        <div class="mt-3 grid grid-cols-3 gap-3">
+        <div v-if="images.length" class="mt-3 grid grid-cols-3 gap-3">
+          <button
+            v-for="(image, index) in images"
+            :key="image.objectKey"
+            class="overflow-hidden rounded-xl border-2 transition"
+            :class="galleryIndex === index ? 'border-ink' : 'border-ink/10 opacity-70 hover:opacity-100'"
+            @click="variant = index"
+          >
+            <div class="aspect-[4/3]">
+              <img :src="image.thumbUrl || image.url" :alt="`${product.title} 图片 ${index + 1}`" class="h-full w-full object-cover" />
+            </div>
+          </button>
+        </div>
+        <div v-else class="mt-3 grid grid-cols-3 gap-3">
           <button
             v-for="i in 3"
             :key="i"

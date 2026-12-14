@@ -10,12 +10,14 @@ import {
   Gavel,
   MapPin,
   Radar,
+  RefreshCcw,
   ShieldCheck,
   Sparkles,
   TriangleAlert,
 } from 'lucide-vue-next'
 import Avatar from '@/components/Avatar.vue'
 import ModerationDrawer from '@/components/ModerationDrawer.vue'
+import RenegotiateDialog from '@/components/RenegotiateDialog.vue'
 
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 import { statusMeta, useAgentStore, verdictMeta } from '@/stores/agent'
@@ -30,6 +32,7 @@ const task = computed(() => taskById(String(route.params.id)))
 const meta = computed(() => (task.value ? statusMeta[task.value.status] : undefined))
 const lane = computed(() => (task.value ? bestLane(task.value) : undefined))
 const drawer = ref(false)
+const renegotiate = ref(false)
 
 const laneStatusText: Record<string, string> = {
   queued: '排队',
@@ -53,10 +56,14 @@ const eventDot: Record<string, string> = {
   warn: 'bg-cyan',
 }
 
-function confirmDeal() {
+async function confirmDeal() {
   if (!task.value) return
-  const order = confirmTask(task.value.id)
-  if (order) router.push(`/order/${order.id}`)
+  try {
+    const order = await confirmTask(task.value.id)
+    if (order) router.push(`/order/${order.id}`)
+  } catch (error) {
+    market.toast(error instanceof Error ? error.message : '确认成交失败，请稍后重试', 'warn')
+  }
 }
 
 onMounted(ensureAgentLoop)
@@ -95,6 +102,13 @@ onMounted(ensureAgentLoop)
             <router-link v-if="task.lanes.length" :to="`/arena/${task.id}`" class="btn btn-sm">
               <Gavel :size="13" /> 议价大厅
             </router-link>
+            <button
+              v-if="task.status !== 'done'"
+              class="btn btn-sm"
+              @click="renegotiate = true"
+            >
+              <RefreshCcw :size="13" /> 重新议价
+            </button>
             <button
               v-if="task.status === 'awaiting'"
               class="btn btn-sm btn-primary"
@@ -308,5 +322,6 @@ onMounted(ensureAgentLoop)
     </div>
 
     <ModerationDrawer :open="drawer" :findings="task.moderation" title="审核台 · 任务" @close="drawer = false" />
+    <RenegotiateDialog :open="renegotiate" :task="task" @close="renegotiate = false" />
   </div>
 </template>

@@ -7,32 +7,33 @@ import {
   Bot,
   CircleHelp,
   Gavel,
+  HandCoins,
   Radar,
+  RefreshCcw,
   ScanEye,
   ShieldCheck,
   Sparkles,
-  Timer,
-  TriangleAlert,
   Wallet,
 } from 'lucide-vue-next'
 import TaskCard from '@/components/TaskCard.vue'
 import ModerationDrawer from '@/components/ModerationDrawer.vue'
+import RenegotiateDialog from '@/components/RenegotiateDialog.vue'
+import SellerDealCard from '@/components/SellerDealCard.vue'
 import { useMarketStore } from '@/stores/market'
 import { useAgentStore } from '@/stores/agent'
 import { storeToRefs } from 'pinia'
 const market = useMarketStore()
 const { toast } = market
 const agent = useAgentStore()
-const { answerQuestion, confirmTask, createTask, ensureAgentLoop, simulateCrash, simulateDrop } = agent
-const { agentStats, connectionLabel } = storeToRefs(agent)
+const { answerQuestion, confirmTask, createTask, ensureAgentLoop } = agent
+const { agentStats, sellerDeals } = storeToRefs(agent)
 const agentState = agent.state
-
-/** 仅开发环境展示演示开关，生产构建不会出现 */
-const isDev = import.meta.env.DEV
 
 const router = useRouter()
 const input = ref('')
 const drawer = ref(false)
+const renegotiateId = ref('')
+const renegotiateTask = computed(() => tasks.value.find((t) => t.id === renegotiateId.value))
 
 const examples = [
   '收一台 27 寸显示器，预算 900，这周就要',
@@ -50,24 +51,48 @@ const tasks = computed(() =>
 )
 const pendingTask = computed(() => tasks.value.find((t) => t.status === 'awaiting'))
 
-function submit() {
+const moderationCount = computed(() =>
+  agentState.tasks.reduce((sum, task) => sum + (task.moderation?.length ?? 0), 0),
+)
+const degradedCount = computed(() => agentState.tasks.filter((task) => task.status === 'failed').length)
+const recentTips = computed(() =>
+  [...agentState.tasks]
+    .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+    .flatMap((task) => (task.events ?? []).slice(0, 2))
+    .slice(0, 3),
+)
+const arenaTaskId = computed(() => tasks.value.find((task) => task.lanes.length)?.id)
+
+async function submit() {
   const value = input.value.trim()
   if (!value) {
     toast('先用一句话说清要买什么', 'warn')
     return
   }
-  const task = createTask(value)
-  input.value = ''
-  router.push(`/task/${task.id}`)
+  try {
+    const task = await createTask(value)
+    input.value = ''
+    router.push(`/task/${task.id}`)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '创建任务失败，请稍后重试', 'warn')
+  }
 }
 
 function pick(example: string) {
   input.value = example
 }
 
-function confirm(id: string) {
-  const order = confirmTask(id)
-  if (order) router.push(`/order/${order.id}`)
+async function confirm(id: string) {
+  try {
+    const order = await confirmTask(id)
+    if (order) router.push(`/order/${order.id}`)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '确认成交失败，请稍后重试', 'warn')
+  }
+}
+
+function openRenegotiate(id: string) {
+  renegotiateId.value = id
 }
 
 onMounted(ensureAgentLoop)
@@ -141,6 +166,19 @@ onMounted(ensureAgentLoop)
 
     <div class="wrap grid gap-6 py-8 lg:grid-cols-[1fr_300px]">
       <div class="min-w-0">
+        <!-- 卖家视角：自己商品被小谦议价 -->
+        <section v-if="sellerDeals.length" class="mb-6">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="flex items-center gap-1.5 font-display text-[15px] font-semibold">
+              <HandCoins :size="15" class="text-teal" /> 小谦在帮你卖
+            </h2>
+            <span class="font-mono text-[10px] text-ink3">{{ sellerDeals.length }} 路议价 · 实时同步</span>
+          </div>
+          <div class="grid gap-4 md:grid-cols-2">
+            <SellerDealCard v-for="d in sellerDeals" :key="d.laneId" :deal="d" />
+          </div>
+        </section>
+
         <!-- 待确认置顶 -->
         <div
           v-if="pendingTask"
@@ -152,6 +190,9 @@ onMounted(ensureAgentLoop)
             <p class="mt-0.5 font-mono text-[10px] text-ink3">只差你点一下确认，其它两路已自动降级</p>
           </div>
           <router-link :to="`/task/${pendingTask.id}`" class="btn btn-sm">查看</router-link>
+          <button class="btn btn-sm btn-ghost" @click="openRenegotiate(pendingTask.id)">
+            <RefreshCcw :size="12" /> 不满意，重新议价
+          </button>
           <button class="btn btn-sm btn-teal" @click="confirm(pendingTask.id)">确认成交</button>
         </div>
 
@@ -184,7 +225,7 @@ onMounted(ensureAgentLoop)
         </div>
 
         <div class="grid gap-4 md:grid-cols-2">
-          <TaskCard v-for="t in tasks" :key="t.id" :task="t" @confirm="confirm" />
+          <TaskCard v-for="t in tasks" :key="t.id" :task="t" @confirm="confirm" @renegotiate="openRenegotiate" />
         </div>
       </div>
 
@@ -222,12 +263,12 @@ onMounted(ensureAgentLoop)
           </p>
           <div class="mt-3 grid grid-cols-2 gap-2">
             <div class="rounded-lg border border-azure/10 bg-white/60 px-2 py-2">
-              <p class="font-mono text-[9px] text-ink3">拦截率</p>
-              <p class="num-display mt-0.5 text-[16px] text-azure">6.4%</p>
+              <p class="font-mono text-[9px] text-ink3">拦截记录</p>
+              <p class="num-display mt-0.5 text-[16px] text-azure">{{ moderationCount }}</p>
             </div>
             <div class="rounded-lg border border-azure/10 bg-white/60 px-2 py-2">
               <p class="font-mono text-[9px] text-ink3">异常降级</p>
-              <p class="num-display mt-0.5 text-[16px] text-teal">1</p>
+              <p class="num-display mt-0.5 text-[16px] text-teal">{{ degradedCount }}</p>
             </div>
           </div>
           <button class="btn btn-sm btn-ghost mt-3 w-full" @click="drawer = true">
@@ -239,43 +280,19 @@ onMounted(ensureAgentLoop)
           <h3 class="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink3">
             <Wallet :size="12" /> 最近提示
           </h3>
-          <ul class="mt-2.5 space-y-2">
-            <li class="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-ink2">
-              <span class="mt-1 h-1 w-1 shrink-0 rounded-full bg-cyan" />
-              U3 卖家响应偏慢，B 路已标记健康度
-            </li>
-            <li class="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-ink2">
-              <span class="mt-1 h-1 w-1 shrink-0 rounded-full bg-teal" />
-              A 路谈到 ¥835，低于预算 ¥65
-            </li>
-            <li class="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-ink2">
-              <span class="mt-1 h-1 w-1 shrink-0 rounded-full bg-azure" />
-              C 路卖家要求微信转账，已拦截
+          <ul v-if="recentTips.length" class="mt-2.5 space-y-2">
+            <li v-for="tip in recentTips" :key="tip.id" class="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-ink2">
+              <span
+                class="mt-1 h-1 w-1 shrink-0 rounded-full"
+                :class="tip.kind === 'warn' ? 'bg-cyan' : tip.kind === 'ok' ? 'bg-teal' : 'bg-azure'"
+              />
+              {{ tip.text }}
             </li>
           </ul>
-          <router-link to="/arena/task-8f2a" class="btn btn-sm btn-ghost mt-3 w-full">
+          <p v-else class="mt-2 text-[10.5px] text-ink3">暂无新的任务提示。</p>
+          <router-link v-if="arenaTaskId" :to="`/arena/${arenaTaskId}`" class="btn btn-sm btn-ghost mt-3 w-full">
             <Gavel :size="12" /> 看三列议价大厅
           </router-link>
-        </section>
-
-        <section v-if="isDev" class="hud-panel border-dashed p-4">
-          <h3 class="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ink3">
-            <Radar :size="12" /> 演示控制 · DEV
-          </h3>
-          <p class="mt-2 font-mono text-[10px] text-ink3" aria-live="polite">
-            实时流：{{ connectionLabel || '已连接' }}
-          </p>
-          <div class="mt-2.5 grid gap-1.5">
-            <button class="btn btn-sm btn-ghost w-full" @click="simulateDrop">
-              <Timer :size="12" /> 模拟 SSE 断线
-            </button>
-            <button class="btn btn-sm btn-ghost w-full" @click="simulateCrash">
-              <TriangleAlert :size="12" /> 触发渲染异常
-            </button>
-          </div>
-          <p class="mt-2 text-[9.5px] leading-relaxed text-ink3">
-            断线后顶栏先提示「连接丢失」，再显示重连次数；异常由错误边界接管，只替换页面区块。
-          </p>
         </section>
 
         <p class="flex items-center gap-1.5 px-1 font-mono text-[9px] text-ink3">
@@ -284,6 +301,7 @@ onMounted(ensureAgentLoop)
       </aside>
     </div>
 
-    <ModerationDrawer :open="drawer" title="审核台 · 演示" @close="drawer = false" />
+    <ModerationDrawer :open="drawer" title="审核台" @close="drawer = false" />
+    <RenegotiateDialog :open="!!renegotiateTask" :task="renegotiateTask" @close="renegotiateId = ''" />
   </div>
 </template>

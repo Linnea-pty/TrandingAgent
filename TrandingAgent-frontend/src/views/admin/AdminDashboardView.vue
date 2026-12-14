@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import {
   ArrowUpRight,
   CircleDollarSign,
   Flag,
   Package,
   ReceiptText,
-  ShieldAlert,
-  TrendingUp,
   Users,
 } from 'lucide-vue-next'
 import { categories } from '@/data/mock'
@@ -17,37 +15,63 @@ const market = useMarketStore()
 const { state, userById } = market
 const { platformStats } = storeToRefs(market)
 
+onMounted(() => {
+  void market.loadAdminOrders()
+})
+
 const stats = computed(() => platformStats.value)
 
 const kpis = computed(() => [
-  { label: '注册用户', value: stats.value.users.toLocaleString('zh-CN'), delta: '+3.2%', icon: Users, tone: 'text-teal', bg: 'bg-teal/[0.08]' },
-  { label: '在架商品', value: stats.value.products.toLocaleString('zh-CN'), delta: '+1.8%', icon: Package, tone: 'text-ink2', bg: 'bg-ink/[0.06]' },
-  { label: '累计订单', value: stats.value.orders.toLocaleString('zh-CN'), delta: '+5.6%', icon: ReceiptText, tone: 'text-[#0A6E8A]', bg: 'bg-cyan/15' },
-  { label: '成交金额', value: `¥${money(stats.value.gmv)}`, delta: '+8.4%', icon: CircleDollarSign, tone: 'text-azure', bg: 'bg-azure/[0.08]' },
+  { label: '注册用户', value: stats.value.users.toLocaleString('zh-CN'), icon: Users, tone: 'text-teal', bg: 'bg-teal/[0.08]' },
+  { label: '在架商品', value: stats.value.products.toLocaleString('zh-CN'), icon: Package, tone: 'text-ink2', bg: 'bg-ink/[0.06]' },
+  { label: '累计订单', value: stats.value.orders.toLocaleString('zh-CN'), icon: ReceiptText, tone: 'text-[#0A6E8A]', bg: 'bg-cyan/15' },
+  { label: '成交金额', value: `¥${money(stats.value.gmv)}`, icon: CircleDollarSign, tone: 'text-azure', bg: 'bg-azure/[0.08]' },
 ])
 
-const trend = [38, 52, 46, 68, 61, 84, 96]
-const trendLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const trendData = computed(() => {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date()
+    date.setDate(date.getDate() - (6 - index))
+    return date
+  })
+  const counts = days.map((date) => {
+    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+    return state.adminOrders.filter((order) => {
+      if (order.status !== '已完成') return false
+      const created = new Date(order.createdAt)
+      return `${created.getFullYear()}-${created.getMonth()}-${created.getDate()}` === key
+    }).length
+  })
+  const labels = days.map((date) => `${date.getMonth() + 1}/${date.getDate()}`)
+  return { counts, labels }
+})
+const trend = computed(() => trendData.value.counts)
+const trendLabels = computed(() => trendData.value.labels)
+const trendTotal = computed(() => trend.value.reduce((sum, value) => sum + value, 0))
 const chart = computed(() => {
-  const max = Math.max(...trend) * 1.15
-  return trend.map((v, i) => ({
-    x: 24 + (i * 552) / (trend.length - 1),
-    y: 180 - (v / max) * 140,
-    v,
+  const max = Math.max(1, ...trend.value) * 1.15
+  return trend.value.map((value, index) => ({
+    x: 24 + (index * 552) / Math.max(1, trend.value.length - 1),
+    y: 180 - (value / max) * 140,
+    v: value,
   }))
 })
 const linePath = computed(() => chart.value.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' '))
 const areaPath = computed(() => `${linePath.value} L${chart.value.at(-1)!.x},190 L${chart.value[0]!.x},190 Z`)
 
-const categoryStats = computed(() =>
-  categories.map((c, i) => ({
-    name: c.name,
-    count: Math.round(c.count / 12),
-    pct: [88, 74, 61, 52, 44, 36, 28, 24][i] ?? 20,
-  })),
-)
+const categoryStats = computed(() => {
+  const counts = categories.map((category) => ({
+    name: category.name,
+    count: state.products.filter((product) => product.status === 'on' && product.category === category.name).length,
+  }))
+  const max = Math.max(1, ...counts.map((item) => item.count))
+  return counts.map((item) => ({
+    ...item,
+    pct: Math.round((item.count / max) * 100),
+  }))
+})
 
-const recentOrders = computed(() => state.orders.slice(0, 5))
+const recentOrders = computed(() => state.adminOrders.slice(0, 5))
 const pendingReports = computed(() => state.reports.filter((r) => r.status === '待处理').slice(0, 3))
 
 const statusCls: Record<string, string> = {
@@ -67,7 +91,6 @@ const statusCls: Record<string, string> = {
           <span class="grid h-8 w-8 place-items-center rounded-lg" :class="k.bg">
             <component :is="k.icon" :size="15" :class="k.tone" />
           </span>
-          <span class="flex items-center gap-0.5 font-mono text-[9.5px] text-teal"><TrendingUp :size="10" />{{ k.delta }}</span>
         </div>
         <p class="mt-3 display text-[26px] font-semibold leading-none">{{ k.value }}</p>
         <p class="mt-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-ink3">{{ k.label }}</p>
@@ -83,8 +106,8 @@ const statusCls: Record<string, string> = {
             <p class="mt-1 font-mono text-[9px] uppercase tracking-widest text-ink3">近 7 天完成订单量</p>
           </div>
           <div class="flex items-baseline gap-2">
-            <span class="display text-[28px] font-semibold leading-none">445</span>
-            <span class="font-mono text-[9.5px] text-teal">环比 +8.4%</span>
+            <span class="display text-[28px] font-semibold leading-none">{{ trendTotal }}</span>
+            <span class="font-mono text-[9.5px] text-teal">近 7 天</span>
           </div>
         </div>
 
@@ -121,12 +144,6 @@ const statusCls: Record<string, string> = {
             </div>
             <span class="w-8 text-right font-mono text-[9.5px] text-ink3">{{ c.count }}</span>
           </div>
-        </div>
-        <div class="mt-4 rounded-xl bg-azure/[0.05] p-3">
-          <p class="flex items-start gap-1.5 text-[10.5px] leading-relaxed text-azure">
-            <ShieldAlert :size="12" class="mt-0.5 shrink-0" />
-            数码类纠纷率最高（2.1%），建议加强验机提示与高价值商品人工复审。
-          </p>
         </div>
       </section>
     </div>

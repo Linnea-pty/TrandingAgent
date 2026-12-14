@@ -1,23 +1,29 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { AlertTriangle, CheckCheck, ExternalLink, XCircle } from 'lucide-vue-next'
 import type { OrderStatus } from '@/types'
 
 import { money, orderCode, timeAgo, useMarketStore } from '@/stores/market'
 const market = useMarketStore()
-const { advanceOrder, cancelOrder, state, toast, userById } = market
+const { adminAdvanceOrder, adminCancelOrder, disputeOrder, loadAdminOrders, state, toast, userById } = market
+
+onMounted(() => {
+  void loadAdminOrders()
+})
 
 const filter = ref<'全部' | OrderStatus>('全部')
 const statuses: ('全部' | OrderStatus)[] = ['全部', '待确认', '交易中', '已完成', '已取消']
 
 const list = computed(() =>
-  filter.value === '全部' ? state.orders : state.orders.filter((o) => o.status === filter.value),
+  filter.value === '全部'
+    ? state.adminOrders
+    : state.adminOrders.filter((o) => o.status === filter.value),
 )
 const counts = computed(() => ({
-  all: state.orders.length,
-  doing: state.orders.filter((o) => o.status === '待确认' || o.status === '交易中').length,
-  done: state.orders.filter((o) => o.status === '已完成').length,
-  gmv: state.orders.filter((o) => o.status === '已完成').reduce((s, o) => s + o.price, 0),
+  all: state.adminOrders.length,
+  doing: state.adminOrders.filter((o) => o.status === '待确认' || o.status === '交易中').length,
+  done: state.adminOrders.filter((o) => o.status === '已完成').length,
+  gmv: state.adminOrders.filter((o) => o.status === '已完成').reduce((s, o) => s + o.price, 0),
 }))
 
 const statusCls: Record<string, string> = {
@@ -27,15 +33,28 @@ const statusCls: Record<string, string> = {
   已取消: 'bg-azure/[0.07] text-azure',
 }
 
-function forceDone(id: string) {
-  advanceOrder(id)
-  toast('已强制推进订单状态')
+async function forceDone(id: string) {
+  try {
+    await adminAdvanceOrder(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function dispute(id: string) {
-  const o = state.orders.find((x) => x.id === id)
-  if (!o) return
-  toast(`订单 ${orderCode(o)} 已标记为纠纷，等待人工介入`, 'warn')
+async function cancel(id: string) {
+  try {
+    await adminCancelOrder(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
+}
+
+async function dispute(id: string) {
+  try {
+    await disputeOrder(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 </script>
 
@@ -46,7 +65,7 @@ function dispute(id: string) {
         { k: '全部订单', v: String(counts.all) },
         { k: '进行中', v: String(counts.doing) },
         { k: '已完成', v: String(counts.done) },
-        { k: '本地成交额', v: `¥${money(counts.gmv)}` },
+        { k: '成交额', v: `¥${money(counts.gmv)}` },
       ]" :key="s.k" class="rounded-2xl border border-ink/10 bg-[#F7FBFF] p-4">
         <p class="font-mono text-[9px] uppercase tracking-[0.18em] text-ink3">{{ s.k }}</p>
         <p class="mt-2 display text-[22px] font-semibold leading-none">{{ s.v }}</p>
@@ -113,7 +132,7 @@ function dispute(id: string) {
                   <button
                     v-if="o.status === '待确认'"
                     class="btn btn-ghost btn-sm !px-2 !py-1 !text-[10px] !text-azure"
-                    @click="cancelOrder(o.id)"
+                    @click="cancel(o.id)"
                   >
                     <XCircle :size="10" /> 取消
                   </button>

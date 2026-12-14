@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowRight,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   MapPin,
   Search,
@@ -50,12 +52,87 @@ function search(word?: string) {
   router.push({ path: '/market', query: { q: word ?? keyword.value } })
 }
 
-const stats = [
-  { value: '12,864', label: '实名同学' },
-  { value: '4,213', label: '在售闲置' },
-  { value: '2,176', label: '累计成交' },
-  { value: '98.2%', label: '交易好评' },
-]
+const stats = computed(() => {
+  const verified = state.users.filter((user) => user.verified).length
+  const completed = Number(state.stats.completedOrders ?? state.orders.filter((order) => order.status === '已完成').length)
+  const goodRate = state.reviews.length
+    ? Math.round((state.reviews.filter((review) => review.rating >= 4).length / state.reviews.length) * 100)
+    : 100
+  return [
+    { value: verified.toLocaleString('zh-CN'), label: '实名同学' },
+    { value: onSale.value.length.toLocaleString('zh-CN'), label: '在售闲置' },
+    { value: completed.toLocaleString('zh-CN'), label: '累计成交' },
+    { value: `${goodRate}%`, label: '交易好评' },
+  ]
+})
+
+const newToday = computed(() => {
+  const today = new Date()
+  return state.products.filter((product) => {
+    const created = new Date(product.createdAt)
+    return created.getFullYear() === today.getFullYear()
+      && created.getMonth() === today.getMonth()
+      && created.getDate() === today.getDate()
+  }).length
+})
+
+const categoryCards = computed(() =>
+  categories.map((category) => ({
+    ...category,
+    count: onSale.value.filter((product) => product.category === category.name).length,
+  })),
+)
+
+/**
+ * 首页轮播：直接消费后台「内容管理 → 首页轮播」的同一份 state.banners，
+ * 仅展示 on = true 的条目，后台开关/新增/删除即时反映到前台。
+ */
+const banners = computed(() => state.banners.filter((b) => b.on))
+const toneClass: Record<string, string> = {
+  teal: 'bg-teal text-haze',
+  azure: 'bg-azure text-haze',
+  cyan: 'bg-cyan text-ink',
+}
+const pad = (n: number) => String(n).padStart(2, '0')
+
+const slide = ref(0)
+const paused = ref(false)
+/** 后台删减上线条目后索引可能越界，读取时统一收敛 */
+const slideIndex = computed(() =>
+  banners.value.length ? Math.min(slide.value, banners.value.length - 1) : 0,
+)
+let timer: number | undefined
+
+function stopAuto() {
+  if (timer !== undefined) window.clearInterval(timer)
+  timer = undefined
+}
+
+/** 自动轮播：单张、悬停/聚焦、系统「减少动态效果」时都不启动 */
+function startAuto() {
+  stopAuto()
+  if (banners.value.length < 2 || paused.value) return
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  timer = window.setInterval(() => {
+    slide.value = (slideIndex.value + 1) % banners.value.length
+  }, 6000)
+}
+
+function go(step: number) {
+  if (!banners.value.length) return
+  slide.value = (slideIndex.value + step + banners.value.length) % banners.value.length
+  startAuto()
+}
+
+function goTo(i: number) {
+  slide.value = i
+  startAuto()
+}
+
+onMounted(startAuto)
+onBeforeUnmount(stopAuto)
+watch(() => banners.value.length, startAuto)
+watch(paused, (value) => (value ? stopAuto() : startAuto()))
 </script>
 
 <template>
@@ -138,7 +215,7 @@ const stats = [
 
           <div class="absolute -right-2 bottom-24 rotate-12 rounded-full border-2 border-azure bg-haze px-5 py-4 text-center shadow-tag">
             <p class="font-mono text-[9px] uppercase tracking-[0.16em] text-azure">今日新上</p>
-            <p class="display text-2xl font-semibold text-azure">47</p>
+            <p class="display text-2xl font-semibold text-azure">{{ newToday }}</p>
             <p class="font-mono text-[9px] uppercase tracking-[0.16em] text-azure">件</p>
           </div>
 
@@ -155,6 +232,79 @@ const stats = [
             <span class="display text-[26px] font-semibold tracking-tight">{{ s.value }}</span>
             <span class="text-[11.5px] text-ink3">{{ s.label }}</span>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 首页轮播（后台内容管理下发） ================= -->
+    <section
+      v-if="banners.length"
+      class="wrap pt-8"
+      aria-roledescription="carousel"
+      aria-label="站点活动轮播"
+      @mouseenter="paused = true"
+      @mouseleave="paused = false"
+      @focusin="paused = true"
+      @focusout="paused = false"
+    >
+      <div class="overflow-hidden rounded-2xl border border-ink/10">
+        <div
+          class="flex transition-transform duration-500 ease-out motion-reduce:transition-none"
+          :style="{ transform: `translateX(-${slideIndex * 100}%)` }"
+        >
+          <article
+            v-for="(b, i) in banners"
+            :key="b.id"
+            class="w-full shrink-0"
+            role="group"
+            aria-roledescription="slide"
+            :aria-label="`第 ${i + 1} 张，共 ${banners.length} 张`"
+            :aria-hidden="i !== slideIndex"
+          >
+            <div class="relative min-h-[136px] overflow-hidden px-5 py-5 sm:px-8 sm:py-6" :class="toneClass[b.tone] ?? 'bg-ink text-haze'">
+              <div
+                class="pointer-events-none absolute inset-0 opacity-[0.16]"
+                style="background-image: radial-gradient(currentColor 0.7px, transparent 0.7px); background-size: 16px 16px"
+                aria-hidden="true"
+              />
+              <div class="relative">
+                <p class="font-mono text-[9.5px] uppercase tracking-[0.24em] opacity-80">
+                  Notice {{ pad(i + 1) }} / {{ pad(banners.length) }}
+                </p>
+                <h2 class="mt-2 max-w-[22ch] font-serif text-[18px] font-semibold leading-snug sm:max-w-none sm:text-[22px]">
+                  {{ b.title }}
+                </h2>
+                <p class="mt-1.5 max-w-[52ch] text-[12px] leading-relaxed opacity-85">{{ b.sub }}</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="mt-2.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-1.5">
+          <button
+            v-for="(b, i) in banners"
+            :key="`dot-${b.id}`"
+            class="group grid h-11 w-6 place-items-center"
+            :aria-label="`查看第 ${i + 1} 张轮播：${b.title}`"
+            :aria-current="i === slideIndex ? 'true' : undefined"
+            @click="goTo(i)"
+          >
+            <span
+              class="h-[3px] rounded-full transition-all"
+              :class="i === slideIndex ? 'w-6 bg-ink' : 'w-3 bg-ink/25 group-hover:bg-ink/45'"
+            />
+          </button>
+        </div>
+
+        <div v-if="banners.length > 1" class="flex items-center gap-1.5">
+          <button class="btn btn-ghost btn-sm !h-11 !w-11 !px-0 sm:!h-9 sm:!w-9" aria-label="上一张轮播" @click="go(-1)">
+            <ChevronLeft :size="14" />
+          </button>
+          <button class="btn btn-ghost btn-sm !h-11 !w-11 !px-0 sm:!h-9 sm:!w-9" aria-label="下一张轮播" @click="go(1)">
+            <ChevronRight :size="14" />
+          </button>
         </div>
       </div>
     </section>
@@ -198,7 +348,7 @@ const stats = [
       </div>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
         <router-link
-          v-for="c in categories"
+          v-for="c in categoryCards"
           :key="c.name"
           :to="{ path: '/market', query: { cat: c.name } }"
           class="group relative overflow-hidden rounded-2xl border border-ink/10 bg-[#F7FBFF] px-4 py-4 transition hover:-translate-y-1 hover:border-ink/25 hover:shadow-tag"

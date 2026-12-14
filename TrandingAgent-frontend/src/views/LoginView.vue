@@ -8,11 +8,12 @@ import {
   LockKeyhole,
   Phone,
   ShieldCheck,
-  Sparkles,
   UserRound,
 } from 'lucide-vue-next'
 import { useMarketStore } from '@/stores/market'
+import { useAgentStore } from '@/stores/agent'
 const market = useMarketStore()
+const agent = useAgentStore()
 const { toast } = market
 
 const router = useRouter()
@@ -20,17 +21,38 @@ const mode = ref<'login' | 'register'>('login')
 const identity = ref<'学号' | '手机号'>('学号')
 const account = ref('')
 const password = ref('')
+const nickname = ref('')
 const agree = ref(true)
+const loading = ref(false)
 
-function enter() {
+async function enter() {
   if (!agree.value) return toast('请先同意用户协议与隐私政策', 'warn')
-  toast(mode.value === 'login' ? '登录成功，欢迎回到谦价' : '注册成功，去完成实名认证吧')
-  router.push(mode.value === 'login' ? '/' : '/verify')
+  loading.value = true
+  try {
+    await market.login(account.value.trim(), password.value, identity.value, mode.value, nickname.value.trim())
+    agent.reset()
+    await agent.ensureAgentLoop()
+    router.push(mode.value === 'login' ? '/' : '/verify')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '登录失败，请稍后重试', 'warn')
+  } finally {
+    loading.value = false
+  }
 }
 
-function sso() {
-  toast('已通过校园统一身份认证')
-  router.push('/')
+async function sso() {
+  loading.value = true
+  try {
+    await market.login('', '', '学号', 'login')
+    agent.reset()
+    await agent.ensureAgentLoop()
+    toast('已通过校园统一身份认证')
+    router.push('/')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '统一身份认证失败', 'warn')
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 
@@ -171,7 +193,7 @@ function sso() {
 
           <div v-if="mode === 'register'" class="relative">
             <UserRound :size="15" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink3" />
-            <input class="field !py-3.5 !pl-11" placeholder="给自己起个昵称（如：林知夏）" />
+            <input v-model="nickname" class="field !py-3.5 !pl-11" placeholder="给自己起个昵称（如：林知夏）" />
           </div>
 
           <div class="flex items-center justify-between text-[11.5px]">
@@ -180,21 +202,16 @@ function sso() {
               我已阅读并同意
               <span class="text-ink underline decoration-ink/30 underline-offset-2">用户协议</span>
             </label>
-            <button v-if="mode === 'login'" type="button" class="text-ink3 hover:text-ink" @click="toast('验证码已发送（演示）')">
+            <button v-if="mode === 'login'" type="button" class="text-ink3 hover:text-ink" @click="toast('重置密码请联系校园运营')">
               忘记密码？
             </button>
           </div>
 
-          <button type="submit" class="btn btn-primary w-full !rounded-xl !py-3.5">
-            {{ mode === 'login' ? '登录' : '注册并继续' }}
+          <button type="submit" class="btn btn-primary w-full !rounded-xl !py-3.5" :disabled="loading">
+            {{ loading ? '请稍候…' : mode === 'login' ? '登录' : '注册并继续' }}
             <ArrowRight :size="15" />
           </button>
         </form>
-
-        <p class="mt-5 flex items-start gap-2 rounded-xl border border-dashed border-ink/15 bg-haze2/30 px-3 py-2.5 text-[10.5px] leading-relaxed text-ink3">
-          <Sparkles :size="12" class="mt-0.5 shrink-0 text-cyan" />
-          演示环境：任意账号密码均可登录，数据保存在浏览器本地。
-        </p>
       </div>
     </section>
   </div>

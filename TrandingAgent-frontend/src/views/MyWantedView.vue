@@ -6,7 +6,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 import { storeToRefs } from 'pinia'
 const market = useMarketStore()
-const { state, toast, userById } = market
+const { deleteWanted, toast, updateWantedStatus, userById } = market
 const { myWanted } = storeToRefs(market)
 
 const filter = ref<'全部' | '招募中' | '已完成'>('全部')
@@ -15,23 +15,28 @@ const list = computed(() =>
   filter.value === '全部' ? myWanted.value : myWanted.value.filter((w) => w.status === filter.value),
 )
 
-function complete(id: string) {
-  const w = state.wanted.find((x) => x.id === id)
-  if (!w) return
-  w.status = '已完成'
-  toast('已标记为完成，恭喜收到心仪的东西')
+async function complete(id: string) {
+  try {
+    await updateWantedStatus(id, '已完成')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function reopen(id: string) {
-  const w = state.wanted.find((x) => x.id === id)
-  if (!w) return
-  w.status = '招募中'
-  toast('求购已重新开放')
+async function reopen(id: string) {
+  try {
+    await updateWantedStatus(id, '招募中')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function remove(id: string) {
-  state.wanted = state.wanted.filter((w) => w.id !== id)
-  toast('已删除求购', 'warn')
+async function remove(id: string) {
+  try {
+    await deleteWanted(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 </script>
 

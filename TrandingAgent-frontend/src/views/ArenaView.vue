@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, BadgeCheck, Gavel, Info, Timer, WifiOff } from 'lucide-vue-next'
+import { ArrowLeft, BadgeCheck, Gavel, Info, RefreshCcw, Timer, WifiOff } from 'lucide-vue-next'
 import NegotiationLaneCard from '@/components/NegotiationLane.vue'
+import RenegotiateDialog from '@/components/RenegotiateDialog.vue'
 import { money, useMarketStore } from '@/stores/market'
 import { statusMeta, useAgentStore } from '@/stores/agent'
 import { storeToRefs } from 'pinia'
@@ -17,11 +18,16 @@ const task = computed(() => taskById(String(route.params.taskId)))
 const best = computed(() => (task.value ? bestLane(task.value) : undefined))
 const status = computed(() => (task.value ? statusMeta[task.value.status] : undefined))
 const showHint = ref(true)
+const renegotiate = ref(false)
 
-function confirmDeal() {
+async function confirmDeal() {
   if (!task.value) return
-  const order = confirmTask(task.value.id)
-  if (order) router.push(`/order/${order.id}`)
+  try {
+    const order = await confirmTask(task.value.id)
+    if (order) router.push(`/order/${order.id}`)
+  } catch (error) {
+    market.toast(error instanceof Error ? error.message : '确认成交失败，请稍后重试', 'warn')
+  }
 }
 
 onMounted(ensureAgentLoop)
@@ -63,6 +69,13 @@ onMounted(ensureAgentLoop)
               <p class="mono-label !text-[8.5px]">当前最优</p>
               <p class="num-display text-[17px] text-teal">{{ best ? `¥${money(best.price)}` : '—' }}</p>
             </div>
+            <button
+              v-if="task.status !== 'done'"
+              class="btn btn-sm"
+              @click="renegotiate = true"
+            >
+              <RefreshCcw :size="13" /> 重新议价
+            </button>
             <button
               v-if="task.status === 'awaiting' && best"
               class="btn btn-sm btn-primary"
@@ -129,5 +142,7 @@ onMounted(ensureAgentLoop)
         </span>
       </div>
     </main>
+
+    <RenegotiateDialog :open="renegotiate" :task="task" @close="renegotiate = false" />
   </div>
 </template>

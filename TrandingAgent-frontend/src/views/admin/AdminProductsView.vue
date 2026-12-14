@@ -4,7 +4,7 @@ import { Check, Package, ShoppingBasket, Trash2, X } from 'lucide-vue-next'
 import ProductArt from '@/components/ProductArt.vue'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 const market = useMarketStore()
-const { setProductStatus, state, toast, userById } = market
+const { deleteProductAdmin, deleteWanted, setProductStatus, state, toast, updateWantedStatus, userById } = market
 
 const tab = ref<'products' | 'wanted'>('products')
 const onlyPending = ref(false)
@@ -30,31 +30,47 @@ const statusCls: Record<string, string> = {
 
 const pendingCount = computed(() => state.products.filter((p) => p.status === 'review').length)
 
-function approve(id: string) {
-  setProductStatus(id, 'on')
-  toast('审核通过，商品已在商品大厅展示')
+async function approve(id: string) {
+  try {
+    await setProductStatus(id, 'on')
+    toast('审核通过，商品已在商品大厅展示')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function reject(id: string) {
-  setProductStatus(id, 'off')
-  toast('已驳回并下架该商品', 'warn')
+async function reject(id: string) {
+  try {
+    await setProductStatus(id, 'off')
+    toast('已驳回并下架该商品', 'warn')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function remove(id: string) {
-  state.products = state.products.filter((p) => p.id !== id)
-  toast('已删除该商品', 'warn')
+async function remove(id: string) {
+  try {
+    await deleteProductAdmin(id)
+    toast('已删除该商品', 'warn')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function removeWanted(id: string) {
-  state.wanted = state.wanted.filter((w) => w.id !== id)
-  toast('已删除该求购', 'warn')
+async function removeWanted(id: string) {
+  try {
+    await deleteWanted(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function closeWanted(id: string) {
-  const w = state.wanted.find((x) => x.id === id)
-  if (w) {
-    w.status = '已完成'
+async function closeWanted(id: string) {
+  try {
+    await updateWantedStatus(id, '已完成')
     toast('已关闭该求购')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
   }
 }
 </script>

@@ -26,7 +26,6 @@ const groups = [
       { label: '实名认证', to: '/verify' },
       { label: '账号安全', to: '/security' },
       { label: '交易安全指南', to: '/square' },
-      { label: '运营后台', to: '/admin' },
     ],
   },
 ]
@@ -63,7 +62,7 @@ const groups = [
     <div class="border-t border-ink/10">
       <div class="wrap flex flex-col items-start justify-between gap-2 py-5 font-mono text-[10px] uppercase tracking-wider text-ink3 sm:flex-row sm:items-center">
         <span>© 2026 QIANJIA · 校园二手交易平台</span>
-        <span class="normal-case tracking-normal">演示项目 · 所有用户与商品信息均为虚构</span>
+        <span class="normal-case tracking-normal">实名校园 · 校内面交 · 安全交易</span>
       </div>
     </div>
   </footer>

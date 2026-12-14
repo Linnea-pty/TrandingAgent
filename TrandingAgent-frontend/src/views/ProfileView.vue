@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowUpRight, BadgeCheck, CalendarDays, MapPin, PenLine, Star } from 'lucide-vue-next'
+import { ArrowUpRight, BadgeCheck, CalendarDays, Camera, Loader2, MapPin, Star } from 'lucide-vue-next'
 import Avatar from '@/components/Avatar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ProductCard from '@/components/ProductCard.vue'
 import ProfileSidebar from '@/components/ProfileSidebar.vue'
 import Stars from '@/components/Stars.vue'
-import { creditLedger } from '@/data/mock'
 
+import { compressImage } from '@/api/image'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 import { storeToRefs } from 'pinia'
 const market = useMarketStore()
-const { state, toast, userById } = market
-const { myProducts, onSale, me } = storeToRefs(market)
+const { state, toast, updateAvatar, uploadImage, userById } = market
+const { myProducts, myOrders, me } = storeToRefs(market)
 
 const tab = ref<'selling' | 'reviews'>('selling')
+const avatarInput = ref<HTMLInputElement | null>(null)
+const avatarUploading = ref(false)
 
 const selling = computed(() => myProducts.value.filter((p) => p.status === 'on'))
 const received = computed(() =>
@@ -29,6 +31,28 @@ const goodRate = computed(() => {
   if (!received.value.length) return 100
   return Math.round((received.value.filter((r) => r.rating >= 4).length / received.value.length) * 100)
 })
+const completedCount = computed(() => myOrders.value.filter((order) => order.status === '已完成').length)
+
+function pickAvatar() {
+  avatarInput.value?.click()
+}
+
+async function onAvatarChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  avatarUploading.value = true
+  try {
+    const compressed = await compressImage(file, 512, 0.86)
+    const stored = await uploadImage(compressed, 'avatar')
+    await updateAvatar(stored.objectKey)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '头像上传失败，请重试', 'warn')
+  } finally {
+    avatarUploading.value = false
+  }
+}
 </script>
 
 <template>
@@ -50,7 +74,27 @@ const goodRate = computed(() => {
 
           <div class="relative flex flex-col gap-5 p-6 sm:flex-row sm:items-center md:p-7">
             <div class="flex items-center gap-4">
+            <div class="relative">
               <Avatar :user="me" size="lg" show-verified />
+              <button
+                type="button"
+                class="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border border-haze/40 bg-ink text-haze shadow transition hover:bg-ink2 disabled:opacity-60"
+                aria-label="更换头像"
+                title="更换头像"
+                :disabled="avatarUploading"
+                @click="pickAvatar"
+              >
+                <Loader2 v-if="avatarUploading" :size="13" class="animate-spin" />
+                <Camera v-else :size="13" />
+              </button>
+              <input
+                ref="avatarInput"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                class="hidden"
+                @change="onAvatarChange"
+              />
+            </div>
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <h1 class="display text-[26px] font-semibold leading-none">{{ me.name }}</h1>
@@ -77,9 +121,6 @@ const goodRate = computed(() => {
             </div>
 
             <div class="flex gap-2 sm:flex-col">
-              <button class="btn btn-sm flex-1 border-haze/25 bg-haze text-ink hover:bg-haze2" @click="toast('资料编辑已保存（演示）')">
-                <PenLine :size="12" /> 编辑资料
-              </button>
               <router-link to="/credit" class="btn btn-sm flex-1 border-haze/25 text-haze hover:bg-haze/10">
                 信用明细 <ArrowUpRight :size="12" />
               </router-link>
@@ -103,11 +144,9 @@ const goodRate = computed(() => {
             <p class="mt-1.5 font-mono text-[9.5px] text-ink3">共 {{ myProducts.length }} 件发布</p>
           </div>
           <div class="rounded-2xl border border-ink/10 bg-[#F7FBFF] p-4">
-            <p class="font-mono text-[9px] uppercase tracking-[0.18em] text-ink3">最近信用变动</p>
-            <p class="mt-2 display text-[26px] font-semibold leading-none text-teal">
-              +{{ creditLedger[0]?.delta ?? 0 }}
-            </p>
-            <p class="mt-1.5 truncate font-mono text-[9.5px] text-ink3">{{ creditLedger[0]?.label }}</p>
+            <p class="font-mono text-[9px] uppercase tracking-[0.18em] text-ink3">累计成交</p>
+            <p class="mt-2 display text-[26px] font-semibold leading-none text-teal">{{ completedCount }}</p>
+            <p class="mt-1.5 font-mono text-[9.5px] text-ink3">以已完成订单计入信用</p>
           </div>
         </section>
 

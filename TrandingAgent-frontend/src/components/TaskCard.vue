@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowUpRight, BadgeCheck, Gavel, HandCoins, Sparkles } from 'lucide-vue-next'
+import { ArrowUpRight, BadgeCheck, Gavel, HandCoins, RefreshCcw, Sparkles } from 'lucide-vue-next'
 import type { AgentTask } from '@/types'
 import Avatar from '@/components/Avatar.vue'
 
@@ -12,7 +12,7 @@ const agent = useAgentStore()
 const { bestLane, laneProduct } = agent
 
 const props = defineProps<{ task: AgentTask }>()
-const emit = defineEmits<{ (e: 'confirm', id: string): void }>()
+const emit = defineEmits<{ (e: 'confirm', id: string): void; (e: 'renegotiate', id: string): void }>()
 
 const meta = computed(() => statusMeta[props.task.status])
 const lane = computed(() => bestLane(props.task))
@@ -111,6 +111,14 @@ const live = computed(() => props.task.status === 'negotiating' || props.task.st
       >
         <Gavel :size="12" /> 议价
       </router-link>
+      <button
+        v-if="task.status === 'awaiting' || task.status === 'failed'"
+        class="btn btn-sm btn-ghost !px-2"
+        title="不满意，修改要求重新议价"
+        @click="emit('renegotiate', task.id)"
+      >
+        <RefreshCcw :size="12" />
+      </button>
       <button
         v-if="task.status === 'awaiting' && lane"
         class="btn btn-sm btn-primary"

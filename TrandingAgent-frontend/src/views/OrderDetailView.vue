@@ -9,7 +9,6 @@ import {
   MapPin,
   MessageCircle,
   Phone,
-  ShieldCheck,
   Star,
   Store,
 } from 'lucide-vue-next'
@@ -30,6 +29,13 @@ const buyer = computed(() => (order.value ? userById(order.value.buyerId) : unde
 const seller = computed(() => (order.value ? userById(order.value.sellerId) : undefined))
 const role = computed(() => (order.value?.sellerId === state.userId ? 'seller' : 'buyer'))
 
+/** 显示交易对方的联系电话，按隐私规则脱敏 */
+const phoneDisplay = computed(() => {
+  const target = role.value === 'buyer' ? seller.value : buyer.value
+  const phone = target?.phone ?? ''
+  return phone ? phone.replace(/^(\d{3})\d{4}(\d{4})$/, '$1 **** $2') : '—'
+})
+
 const statusStyle: Record<OrderStatus, string> = {
   待确认: 'bg-cyan/15 text-[#0A6E8A] border-cyan/40',
   交易中: 'bg-teal/10 text-teal border-teal/30',
@@ -37,10 +43,23 @@ const statusStyle: Record<OrderStatus, string> = {
   已取消: 'bg-azure/[0.07] text-azure border-azure/25',
 }
 
-const voucherChat = [
-  { from: 'peer', text: '你到了吗？我在图书馆南门台阶这边。', time: '16:02' },
-  { from: 'me', text: '到了，穿灰色外套。', time: '16:04' },
-]
+async function advance() {
+  if (!order.value) return
+  try {
+    await advanceOrder(order.value.id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
+}
+
+async function cancel() {
+  if (!order.value) return
+  try {
+    await cancelOrder(order.value.id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
+}
 </script>
 
 <template>
@@ -70,14 +89,14 @@ const voucherChat = [
         <button
           v-if="order.status === '待确认' && role === 'seller'"
           class="btn btn-teal btn-sm"
-          @click="advanceOrder(order.id)"
+          @click="advance"
         >
           确认订单
         </button>
         <button
           v-if="order.status === '交易中'"
           class="btn btn-teal btn-sm"
-          @click="advanceOrder(order.id)"
+          @click="advance"
         >
           <Check :size="13" /> 确认完成
         </button>
@@ -91,7 +110,7 @@ const voucherChat = [
         <button
           v-if="order.status === '待确认'"
           class="btn btn-ghost btn-sm !text-ink3"
-          @click="cancelOrder(order.id)"
+          @click="cancel"
         >
           取消订单
         </button>
@@ -137,7 +156,7 @@ const voucherChat = [
             </div>
             <div>
               <dt class="font-mono text-[9px] uppercase tracking-[0.18em] text-ink3">联系电话</dt>
-              <dd class="mt-1 flex items-center gap-1.5 text-[12.5px]"><Phone :size="12" class="text-ink3" /> 138 **** 0043</dd>
+              <dd class="mt-1 flex items-center gap-1.5 text-[12.5px]"><Phone :size="12" class="text-ink3" /> {{ phoneDisplay }}</dd>
             </div>
             <div>
               <dt class="font-mono text-[9px] uppercase tracking-[0.18em] text-ink3">订单金额</dt>
@@ -166,30 +185,6 @@ const voucherChat = [
             </div>
           </div>
         </section>
-
-        <!-- 交易凭证 -->
-        <section class="panel p-5 md:p-6">
-          <div class="flex items-center justify-between">
-            <h2 class="font-serif text-[15px] font-semibold">交易凭证</h2>
-            <span class="flex items-center gap-1 font-mono text-[9px] uppercase tracking-widest text-teal"><ShieldCheck :size="10" /> 平台留存</span>
-          </div>
-          <div class="mt-4 rounded-xl border border-ink/10 bg-haze2/30 p-4">
-            <div class="space-y-3">
-              <div v-for="(m, i) in voucherChat" :key="i" class="flex" :class="m.from === 'me' ? 'justify-end' : 'justify-start'">
-                <div
-                  class="max-w-[80%] rounded-2xl px-3.5 py-2 text-[11.5px]"
-                  :class="m.from === 'me' ? 'rounded-br-sm bg-ink text-haze' : 'rounded-bl-sm bg-haze text-ink2'"
-                >
-                  {{ m.text }}
-                  <span class="mt-0.5 block text-right font-mono text-[8px] opacity-50">{{ m.time }}</span>
-                </div>
-              </div>
-            </div>
-            <p class="mt-3 border-t border-dashed border-ink/15 pt-3 font-mono text-[9px] uppercase tracking-widest text-ink3">
-              对话记录 #{{ orderCode(order) }} · 仅交易双方与平台可见
-            </p>
-          </div>
-        </section>
       </div>
 
       <!-- 侧栏商品 -->
@@ -213,9 +208,6 @@ const voucherChat = [
           <p class="mt-2 text-[11.5px] leading-relaxed text-haze/70">
             请在公共区域面交，当面验货后再确认完成。平台不会以任何理由要求你转账到个人账户。
           </p>
-          <button class="mt-3 font-mono text-[10px] uppercase tracking-widest text-cyan hover:underline" @click="toast('已复制举报入口（演示）', 'warn')">
-            遇到问题？举报订单
-          </button>
         </div>
       </aside>
     </div>

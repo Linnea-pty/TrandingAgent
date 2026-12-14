@@ -8,16 +8,19 @@ import Stars from '@/components/Stars.vue'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 import { storeToRefs } from 'pinia'
 const market = useMarketStore()
-const { isFavorite, state, toast, toggleFavorite, userById } = market
+const { clearFavorites, isFavorite, toast, toggleFavorite, userById } = market
 const { favoriteProducts } = storeToRefs(market)
 
 const view = ref<'grid' | 'list'>('grid')
 const list = computed(() => favoriteProducts.value)
 const total = computed(() => list.value.reduce((s, p) => s + p.price, 0))
 
-function clearAll() {
-  state.favorites = []
-  toast('已清空收藏', 'warn')
+async function clearAll() {
+  try {
+    await clearFavorites()
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '清空失败，请稍后重试', 'warn')
+  }
 }
 </script>
 

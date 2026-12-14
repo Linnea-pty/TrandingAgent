@@ -18,10 +18,12 @@ import {
 import Avatar from '@/components/Avatar.vue'
 import AgentStatusBar from '@/components/AgentStatusBar.vue'
 import { useMarketStore } from '@/stores/market'
+import { useAgentStore } from '@/stores/agent'
 import { storeToRefs } from 'pinia'
 const market = useMarketStore()
-const { state, toast } = market
-const { me, totalUnread } = storeToRefs(market)
+const agent = useAgentStore()
+const { state } = market
+const { me, totalUnread, isAdmin } = storeToRefs(market)
 
 const router = useRouter()
 const keyword = ref('')
@@ -33,18 +35,22 @@ function submitSearch() {
   router.push({ path: '/market', query: keyword.value ? { q: keyword.value } : {} })
 }
 
-const menu = [
-  { label: '个人主页', to: '/profile', icon: UserRound },
-  { label: '我的发布', to: '/my/listings', icon: Store },
-  { label: '我的订单', to: '/orders', icon: ShoppingBag },
-  { label: '我的收藏', to: '/favorites', icon: Heart },
-  { label: '账号安全', to: '/security', icon: ShieldCheck },
-  { label: '运营后台', to: '/admin', icon: LayoutDashboard },
-]
+const menu = computed(() =>
+  [
+    { label: '个人主页', to: '/profile', icon: UserRound, adminOnly: false },
+    { label: '我的发布', to: '/my/listings', icon: Store, adminOnly: false },
+    { label: '我的订单', to: '/orders', icon: ShoppingBag, adminOnly: false },
+    { label: '我的收藏', to: '/favorites', icon: Heart, adminOnly: false },
+    { label: '账号安全', to: '/security', icon: ShieldCheck, adminOnly: false },
+    { label: '运营后台', to: '/admin', icon: LayoutDashboard, adminOnly: true },
+  ].filter((item) => !item.adminOnly || isAdmin.value),
+)
 
-function logout() {
+async function logout() {
   menuOpen.value = false
-  toast('已退出登录（演示环境会保留当前数据）', 'warn')
+  agent.reset()
+  await market.logout()
+  router.push('/login')
 }
 </script>
 
@@ -65,6 +71,7 @@ function logout() {
           </div>
         </div>
         <router-link
+          v-if="isAdmin"
           to="/admin"
           class="hidden shrink-0 font-mono text-[10px] uppercase tracking-widest text-haze/50 transition hover:text-cyan md:block"
         >

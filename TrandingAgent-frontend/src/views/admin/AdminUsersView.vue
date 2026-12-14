@@ -4,11 +4,10 @@ import { Ban, Search, UserCheck } from 'lucide-vue-next'
 import Avatar from '@/components/Avatar.vue'
 import { useMarketStore } from '@/stores/market'
 const market = useMarketStore()
-const { state, toast } = market
+const { approveUser, banUser, state, toast, unbanUser } = market
 
 const keyword = ref('')
 const scope = ref<'全部' | '已实名' | '待审核'>('全部')
-const banned = ref<string[]>([])
 
 const list = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
@@ -21,25 +20,24 @@ const list = computed(() => {
 })
 
 const pendingCount = computed(() => state.users.filter((u) => !u.verified).length)
+const bannedCount = computed(() => state.users.filter((u) => u.banned).length)
 
-function approve(id: string) {
-  const u = state.users.find((x) => x.id === id)
-  if (!u) return
-  u.verified = true
-  u.credit += 10
-  toast(`已通过 ${u.name} 的实名认证`)
+async function approve(id: string) {
+  try {
+    await approveUser(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function toggleBan(id: string) {
-  const u = state.users.find((x) => x.id === id)
-  if (!u) return
-  if (banned.value.includes(id)) {
-    banned.value = banned.value.filter((x) => x !== id)
-    toast(`已解除 ${u.name} 的封禁`)
-  } else {
-    banned.value = [...banned.value, id]
-    toast(`已封禁 ${u.name}，其商品全部下架`, 'warn')
-    state.products.filter((p) => p.sellerId === id).forEach((p) => (p.status = 'off'))
+async function toggleBan(id: string) {
+  const user = state.users.find((u) => u.id === id)
+  if (!user) return
+  try {
+    if (user.banned) await unbanUser(id)
+    else await banUser(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
   }
 }
 </script>
@@ -57,7 +55,7 @@ function toggleBan(id: string) {
       </div>
       <div class="rounded-2xl border border-ink/10 bg-[#F7FBFF] p-4">
         <p class="font-mono text-[9px] uppercase tracking-[0.18em] text-ink3">已封禁</p>
-        <p class="mt-2 display text-[24px] font-semibold leading-none text-azure">{{ banned.length }}</p>
+        <p class="mt-2 display text-[24px] font-semibold leading-none text-azure">{{ bannedCount }}</p>
       </div>
     </div>
 
@@ -133,9 +131,9 @@ function toggleBan(id: string) {
               <td class="table-cell">
                 <span
                   class="rounded-full px-2 py-0.5 font-mono text-[9.5px]"
-                  :class="banned.includes(u.id) ? 'bg-azure/10 text-azure' : 'bg-ink/[0.06] text-ink3'"
+                  :class="u.banned ? 'bg-azure/10 text-azure' : 'bg-ink/[0.06] text-ink3'"
                 >
-                  {{ banned.includes(u.id) ? '已封禁' : '正常' }}
+                  {{ u.banned ? '已封禁' : '正常' }}
                 </span>
               </td>
               <td class="table-cell">
@@ -149,10 +147,10 @@ function toggleBan(id: string) {
                   </button>
                   <button
                     class="btn btn-ghost btn-sm !px-2 !py-1 !text-[10px]"
-                    :class="banned.includes(u.id) ? '' : '!text-azure'"
+                    :class="u.banned ? '' : '!text-azure'"
                     @click="toggleBan(u.id)"
                   >
-                    <Ban :size="10" /> {{ banned.includes(u.id) ? '解封' : '封禁' }}
+                    <Ban :size="10" /> {{ u.banned ? '解封' : '封禁' }}
                   </button>
                 </div>
               </td>

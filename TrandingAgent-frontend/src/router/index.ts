@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AdminLayout from '@/components/AdminLayout.vue'
+import { useMarketStore } from '@/stores/market'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -203,6 +204,24 @@ const router = createRouter({
 router.afterEach((to) => {
   const title = to.meta.title
   if (typeof title === 'string') document.title = title
+})
+
+/** 运营后台仅对运营账号开放，普通用户直接访问会被送回首页 */
+router.beforeEach(async (to) => {
+  if (!to.path.startsWith('/admin')) return true
+  const market = useMarketStore()
+  if (!market.ready) {
+    try {
+      await market.bootstrap()
+    } catch {
+      return { path: '/login' }
+    }
+  }
+  if (!market.isAdmin) {
+    market.toast('运营后台仅对运营账号开放', 'warn')
+    return { path: '/' }
+  }
+  return true
 })
 
 export default router

@@ -121,7 +121,7 @@ function search() {
       <div>
         <h1 class="display text-[34px] font-semibold leading-none md:text-[42px]">商品大厅</h1>
         <p class="mt-3 max-w-xl text-[13px] leading-relaxed text-ink2/80">
-          全校 {{ onSale.length + 4205 }} 件在售闲置，按成色、价格、校区慢慢挑。
+          全校 {{ onSale.length }} 件在售闲置，按成色、价格、校区慢慢挑。
         </p>
       </div>
       <div class="flex items-center gap-2">

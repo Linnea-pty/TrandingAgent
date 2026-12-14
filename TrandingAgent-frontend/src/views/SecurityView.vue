@@ -9,14 +9,13 @@ import {
   ShieldCheck,
   Smartphone,
   Tablet,
-  TriangleAlert,
 } from 'lucide-vue-next'
 import AppModal from '@/components/AppModal.vue'
 import ProfileSidebar from '@/components/ProfileSidebar.vue'
 import { useMarketStore } from '@/stores/market'
 import { storeToRefs } from 'pinia'
 const market = useMarketStore()
-const { toast } = market
+const { toast, changePassword, updateContact } = market
 const { me } = storeToRefs(market)
 
 const oldPwd = ref('')
@@ -31,14 +30,18 @@ const devices = ref([
   { id: 3, name: 'Safari · iPad Air', place: '校园网 · 图书馆', time: '3 天前', icon: Tablet, current: false },
 ])
 
-function savePassword() {
+async function savePassword() {
   if (!oldPwd.value || !newPwd.value) return toast('请填写完整的密码信息', 'warn')
   if (newPwd.value.length < 8) return toast('新密码至少 8 位', 'warn')
   if (newPwd.value !== confirmPwd.value) return toast('两次输入的新密码不一致', 'warn')
-  oldPwd.value = ''
-  newPwd.value = ''
-  confirmPwd.value = ''
-  toast('密码已更新，下次登录请使用新密码')
+  try {
+    await changePassword(oldPwd.value, newPwd.value)
+    oldPwd.value = ''
+    newPwd.value = ''
+    confirmPwd.value = ''
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '密码更新失败', 'warn')
+  }
 }
 
 function openModal(kind: 'phone' | 'email') {
@@ -46,10 +49,15 @@ function openModal(kind: 'phone' | 'email') {
   inputValue.value = ''
 }
 
-function saveContact() {
+async function saveContact() {
   if (!inputValue.value.trim()) return toast('请输入新的手机号或邮箱', 'warn')
-  toast(modal.value === 'phone' ? '手机号已更新' : '邮箱已更新')
-  modal.value = ''
+  try {
+    if (modal.value === 'phone') await updateContact({ phone: inputValue.value.trim() })
+    else await updateContact({ email: inputValue.value.trim() })
+    modal.value = ''
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '更新失败，请稍后重试', 'warn')
+  }
 }
 
 function removeDevice(id: number) {
@@ -176,29 +184,12 @@ function removeDevice(id: number) {
             <Laptop :size="11" /> 发现陌生设备？立即修改密码并下线
           </p>
         </section>
-
-        <!-- 危险区 -->
-        <section class="mt-4 rounded-2xl border border-azure/25 bg-azure/[0.04] p-5 md:p-6">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 class="flex items-center gap-2 font-serif text-[15px] font-semibold text-azure">
-                <TriangleAlert :size="15" /> 注销账号
-              </h2>
-              <p class="mt-1 max-w-lg text-[11.5px] leading-relaxed text-ink3">
-                注销后商品将下架、聊天记录清除，信用分不可恢复。若仍有进行中的订单，需先完成或取消。
-              </p>
-            </div>
-            <button class="btn btn-sm border-azure/30 text-azure hover:bg-azure/10" @click="toast('注销需在真实产品中二次验证（演示）', 'warn')">
-              申请注销
-            </button>
-          </div>
-        </section>
       </div>
     </div>
 
     <AppModal :open="!!modal" :title="modal === 'phone' ? '更换手机号' : '更换邮箱'" @close="modal = ''">
       <p class="mb-4 text-[12px] leading-relaxed text-ink3">
-        需要先验证当前{{ modal === 'phone' ? '手机号' : '邮箱' }}，再输入新的{{ modal === 'phone' ? '手机号' : '邮箱' }}。演示环境跳过验证码。
+        需要先验证当前{{ modal === 'phone' ? '手机号' : '邮箱' }}，再输入新的{{ modal === 'phone' ? '手机号' : '邮箱' }}。提交后将发送验证码确认。
       </p>
       <label class="label">{{ modal === 'phone' ? '新手机号' : '新邮箱' }}</label>
       <input v-model="inputValue" class="field" :placeholder="modal === 'phone' ? '请输入 11 位手机号' : '请输入常用邮箱'" />

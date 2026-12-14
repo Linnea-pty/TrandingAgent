@@ -7,7 +7,7 @@ import type { Report } from '@/types'
 
 import { timeAgo, useMarketStore } from '@/stores/market'
 const market = useMarketStore()
-const { state, toast, userById } = market
+const { deleteReview, resolveReport, state, toast, userById } = market
 
 const tab = ref<'reports' | 'reviews'>('reports')
 const scope = ref<'全部' | Report['status']>('全部')
@@ -24,16 +24,20 @@ const counts = computed(() => ({
   done: state.reports.filter((r) => r.status === '已处理').length,
 }))
 
-function resolve(id: string, status: Report['status']) {
-  const r = state.reports.find((x) => x.id === id)
-  if (!r) return
-  r.status = status
-  toast(status === '已处理' ? '举报已处理，违规内容已下架' : '举报已驳回', status === '已处理' ? 'ok' : 'warn')
+async function resolve(id: string, status: Report['status']) {
+  try {
+    await resolveReport(id, status)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function removeReview(id: string) {
-  state.reviews = state.reviews.filter((r) => r.id !== id)
-  toast('该评价已删除，信用分已回滚', 'warn')
+async function removeReview(id: string) {
+  try {
+    await deleteReview(id)
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 </script>
 

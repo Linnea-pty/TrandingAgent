@@ -42,11 +42,24 @@ const palette = computed(() => palettes[seed.value % palettes.length]!)
 const motif = computed(() => (props.product.seed + props.variant) % 4)
 const icon = computed(() => iconMap[props.product.category] ?? Package)
 const serial = computed(() => String(seed.value + 1).padStart(3, '0'))
+const cover = computed(() => {
+  const image = props.product.images?.[0]
+  return image?.thumbUrl || image?.url || ''
+})
 </script>
 
 <template>
   <div class="relative h-full w-full overflow-hidden" :style="{ background: palette.bg }">
-    <svg viewBox="0 0 400 300" class="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice">
+    <img
+      v-if="cover"
+      :src="cover"
+      :alt="product.title"
+      class="absolute inset-0 h-full w-full object-cover"
+      loading="lazy"
+      decoding="async"
+    />
+    <template v-else>
+      <svg viewBox="0 0 400 300" class="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid slice">
       <!-- 0 · 落日与山脊 -->
       <g v-if="motif === 0">
         <circle cx="302" cy="82" r="88" :fill="palette.accent" />
@@ -108,5 +121,6 @@ const serial = computed(() => String(seed.value + 1).padStart(3, '0'))
       class="pointer-events-none absolute inset-0 opacity-[0.16] mix-blend-multiply"
       style="background-image: repeating-linear-gradient(0deg, rgba(0,0,0,.22) 0 1px, transparent 1px 3px)"
     />
+    </template>
   </div>
 </template>

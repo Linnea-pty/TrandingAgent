@@ -20,7 +20,7 @@ import type { ProductStatus } from '@/types'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 import { storeToRefs } from 'pinia'
 const market = useMarketStore()
-const { setProductStatus, state, toast } = market
+const { deleteProduct, setProductStatus, toast } = market
 const { myProducts } = storeToRefs(market)
 
 const router = useRouter()
@@ -51,19 +51,31 @@ const stats = computed(() => ({
   views: myProducts.value.reduce((s, p) => s + p.views, 0),
 }))
 
-function remove(id: string) {
-  state.products = state.products.filter((p) => p.id !== id)
-  toast('已删除这条发布', 'warn')
+async function remove(id: string) {
+  try {
+    await deleteProduct(id)
+    toast('已删除这条发布', 'warn')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '删除失败，请稍后重试', 'warn')
+  }
 }
 
-function markSold(id: string) {
-  setProductStatus(id, 'sold')
-  toast('已标记为售出，恭喜成交')
+async function markSold(id: string) {
+  try {
+    await setProductStatus(id, 'sold')
+    toast('已标记为售出，恭喜成交')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 
-function toggleOff(id: string, status: ProductStatus) {
-  setProductStatus(id, status === 'off' ? 'on' : 'off')
-  toast(status === 'off' ? '已重新上架' : '已下架，不再展示在大厅')
+async function toggleOff(id: string, status: ProductStatus) {
+  try {
+    await setProductStatus(id, status === 'off' ? 'on' : 'off')
+    toast(status === 'off' ? '已重新上架' : '已下架，不再展示在大厅')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
 }
 </script>
 

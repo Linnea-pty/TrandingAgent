@@ -34,11 +34,15 @@ function toggleTag(t: string) {
     : [...chosenTags.value, t]
 }
 
-function submit() {
+async function submit() {
   if (!order.value) return
   if (!text.value.trim()) return toast('写两句真实感受，能帮到其他同学', 'warn')
-  submitReview(order.value.id, Math.round((itemRating.value + serviceRating.value) / 2), text.value.trim(), chosenTags.value)
-  router.push('/orders')
+  try {
+    await submitReview(order.value.id, Math.round((itemRating.value + serviceRating.value) / 2), text.value.trim(), chosenTags.value)
+    router.push('/orders')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '评价发布失败，请稍后重试', 'warn')
+  }
 }
 </script>
 

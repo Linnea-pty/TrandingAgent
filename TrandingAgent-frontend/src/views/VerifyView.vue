@@ -31,15 +31,19 @@ function upload() {
   toast('证件已上传，请核对下方信息')
 }
 
-function next() {
+async function next() {
   if (step.value === 1) {
     if (!uploaded.value) return toast('请先上传证件照片', 'warn')
     step.value = 2
     return
   }
   if (step.value === 2) {
-    verifyMe()
-    step.value = 3
+    try {
+      await verifyMe()
+      step.value = 3
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '认证提交失败，请稍后重试', 'warn')
+    }
   }
 }
 

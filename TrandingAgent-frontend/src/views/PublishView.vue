@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bold, Check, ImagePlus, Italic, List, Plus, ScanEye, ShieldCheck, Sparkles, X } from 'lucide-vue-next'
+import { Bold, Check, ImagePlus, Italic, List, Loader2, Plus, ScanEye, ShieldCheck, Sparkles, X } from 'lucide-vue-next'
 import CategoryIcon from '@/components/CategoryIcon.vue'
 import ProductArt from '@/components/ProductArt.vue'
 import ModerationDrawer from '@/components/ModerationDrawer.vue'
 import { categories } from '@/data/mock'
-import type { Category, Condition, Product } from '@/types'
+import type { Category, Condition, Product, ProductImage } from '@/types'
 
+import { compressImage } from '@/api/image'
 import { money, useMarketStore } from '@/stores/market'
 import { useAgentStore, verdictMeta } from '@/stores/agent'
 const market = useMarketStore()
-const { addProduct, productById, toast, updateProduct } = market
+const { addProduct, productById, toast, updateProduct, uploadImage } = market
 const agent = useAgentStore()
 const { checkPublish } = agent
 
@@ -31,7 +32,9 @@ const tags = ref<string[]>([])
 const tagInput = ref('')
 const methods = ref<string[]>(['校内面交'])
 const agreed = ref(false)
-const photos = ref<number[]>([0, 1])
+const photos = ref<ProductImage[]>([])
+const uploading = ref(0)
+const fileInput = ref<HTMLInputElement | null>(null)
 const drawer = ref(false)
 
 /** 审核 Agent：发布即预检，随输入实时更新 */
@@ -54,6 +57,7 @@ onMounted(() => {
   condition.value = p.condition
   campus.value = p.campus
   tags.value = [...p.tags]
+  photos.value = [...(p.images ?? [])]
 })
 
 const previewProduct = computed<Product>(() => ({
@@ -72,6 +76,7 @@ const previewProduct = computed<Product>(() => ({
   likes: 0,
   status: 'on',
   seed: editing.value?.seed ?? 5,
+  images: photos.value,
 }))
 
 const suggested = computed(() => {
@@ -99,12 +104,51 @@ function toggleMethod(m: string) {
     : [...methods.value, m]
 }
 
-function addPhoto() {
-  if (photos.value.length >= 5) {
+function pickFiles() {
+  fileInput.value?.click()
+}
+
+async function onFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length) return
+  const remaining = 5 - photos.value.length - uploading.value
+  if (remaining <= 0) {
     toast('最多上传 5 张图片', 'warn')
     return
   }
-  photos.value.push(photos.value.length)
+  const batch = files.slice(0, remaining)
+  uploading.value += batch.length
+  for (const file of batch) {
+    try {
+      const compressed = await compressImage(file, 1600, 0.85)
+      const stored = await uploadImage(compressed, 'product')
+      photos.value.push({
+        objectKey: stored.objectKey,
+        thumbObjectKey: stored.thumbObjectKey,
+        url: stored.url,
+        thumbUrl: stored.thumbUrl,
+        width: stored.width,
+        height: stored.height,
+      })
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '图片上传失败，请重试', 'warn')
+    } finally {
+      uploading.value -= 1
+    }
+  }
+  if (files.length > batch.length) toast('最多上传 5 张图片，多余图片已忽略', 'warn')
+}
+
+function removePhoto(index: number) {
+  photos.value.splice(index, 1)
+}
+
+function setCover(index: number) {
+  if (index <= 0) return
+  const [image] = photos.value.splice(index, 1)
+  if (image) photos.value.unshift(image)
 }
 
 function wrapText(before: string, after = before) {
@@ -116,11 +160,13 @@ function wrapText(before: string, after = before) {
   el.focus()
 }
 
-function submit() {
+async function submit() {
   if (!title.value.trim()) return toast('请填写商品标题', 'warn')
   if (!price.value || Number(price.value) <= 0) return toast('请填写合理的价格', 'warn')
   if (!desc.value.trim()) return toast('补充一点描述，成交会更快', 'warn')
   if (!agreed.value) return toast('请先确认发布规范', 'warn')
+  if (uploading.value > 0) return toast('图片还在上传中，请稍候', 'warn')
+  if (!editing.value && photos.value.length === 0) return toast('请至少上传一张商品图片', 'warn')
   if (blocked.value) {
     drawer.value = true
     return toast('审核 Agent 拦截：请先处理违禁或站外交易项', 'warn')
@@ -135,16 +181,26 @@ function submit() {
     condition: condition.value,
     campus: campus.value,
     tags: tags.value,
+    images: photos.value.map((image) => ({
+      objectKey: image.objectKey,
+      thumbObjectKey: image.thumbObjectKey,
+      width: image.width,
+      height: image.height,
+    })),
   }
 
-  if (editing.value) {
-    updateProduct(editing.value.id, payload)
-    toast('修改已保存，等待重新审核')
-  } else {
-    addProduct(payload)
-    toast('发布成功，审核通过后会出现在大厅')
+  try {
+    if (editing.value) {
+      await updateProduct(editing.value.id, payload)
+      toast('修改已保存，等待重新审核')
+    } else {
+      await addProduct(payload)
+      toast('发布成功，审核通过后会出现在大厅')
+    }
+    router.push('/my/listings')
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '发布失败，请稍后重试', 'warn')
   }
-  router.push('/my/listings')
 }
 </script>
 
@@ -173,38 +229,62 @@ function submit() {
         <section class="panel p-5 md:p-6">
           <div class="mb-4 flex items-baseline justify-between">
             <h2 class="font-serif text-[15px] font-semibold">商品图片 <span class="text-azure">*</span></h2>
-            <span class="font-mono text-[10px] text-ink3">{{ photos.length }}/5 · 第一张为封面</span>
+            <span class="font-mono text-[10px] text-ink3">{{ photos.length + uploading }}/5 · 第一张为封面</span>
           </div>
           <div class="grid grid-cols-3 gap-3 sm:grid-cols-5">
-            <div v-for="(ph, i) in photos" :key="ph" class="group relative overflow-hidden rounded-xl border border-ink/15">
+            <div v-for="(ph, i) in photos" :key="ph.objectKey" class="group relative overflow-hidden rounded-xl border border-ink/15">
               <div class="aspect-square">
-                <ProductArt :product="previewProduct" :variant="i" />
+                <img :src="ph.thumbUrl || ph.url" :alt="`商品图片 ${i + 1}`" class="h-full w-full object-cover" />
               </div>
               <span v-if="i === 0" class="absolute left-1.5 top-1.5 rounded bg-ink/80 px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-haze">封面</span>
-              <button
-                type="button"
-                class="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-haze/90 text-ink opacity-0 transition group-hover:opacity-100"
-                aria-label="移除图片"
-                @click="photos = photos.filter((x) => x !== ph)"
-              >
-                <X :size="11" />
-              </button>
+              <div class="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition group-hover:opacity-100">
+                <button
+                  v-if="i > 0"
+                  type="button"
+                  class="grid h-5 w-5 place-items-center rounded-full bg-haze/90 text-teal"
+                  aria-label="设为封面"
+                  title="设为封面"
+                  @click="setCover(i)"
+                >
+                  <Check :size="11" />
+                </button>
+                <button
+                  type="button"
+                  class="grid h-5 w-5 place-items-center rounded-full bg-haze/90 text-ink"
+                  aria-label="移除图片"
+                  @click="removePhoto(i)"
+                >
+                  <X :size="11" />
+                </button>
+              </div>
+            </div>
+            <div
+              v-for="n in uploading"
+              :key="`uploading-${n}`"
+              class="grid aspect-square place-items-center rounded-xl border border-ink/15 bg-haze2/40"
+            >
+              <Loader2 :size="18" class="animate-spin text-ink3" />
             </div>
             <button
-              v-if="photos.length < 5"
+              v-if="photos.length + uploading < 5"
               type="button"
               class="grid aspect-square place-items-center rounded-xl border border-dashed border-ink/25 text-ink3 transition hover:border-ink/50 hover:bg-haze2/50"
-              @click="addPhoto"
+              @click="pickFiles"
             >
               <span class="flex flex-col items-center gap-1.5">
                 <ImagePlus :size="20" :stroke-width="1.4" />
                 <span class="text-[10.5px]">添加图片</span>
               </span>
             </button>
+            <input
+              ref="fileInput"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              class="hidden"
+              @change="onFiles"
+            />
           </div>
-          <p class="mt-3 font-mono text-[10px] text-ink3">
-            演示环境使用程序生成的示意封面；真实产品在此处接入图片上传。
-          </p>
         </section>
 
         <!-- 基本信息 -->

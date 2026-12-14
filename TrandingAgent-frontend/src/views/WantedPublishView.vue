@@ -20,19 +20,24 @@ const agreed = ref(false)
 
 const ready = computed(() => title.value.trim() && Number(budget.value) > 0 && desc.value.trim())
 
-function submit() {
+async function submit() {
   if (!title.value.trim()) return toast('请填写求购物品名称', 'warn')
   if (!budget.value || Number(budget.value) <= 0) return toast('请填写一个期望价格', 'warn')
   if (!desc.value.trim()) return toast('补充一点细节，更容易被回应', 'warn')
   if (!agreed.value) return toast('请先确认求购规范', 'warn')
-  const w = addWanted({
-    title: title.value.trim(),
-    budget: Number(budget.value),
-    desc: desc.value.trim(),
-    category: category.value,
-  })
-  toast('求购已发布，有货的同学会来找你')
-  router.push({ path: '/wanted', hash: `#${w.id}` })
+  try {
+    const w = await addWanted({
+      title: title.value.trim(),
+      budget: Number(budget.value),
+      desc: desc.value.trim(),
+      category: category.value,
+      deadline: deadline.value,
+    })
+    toast('求购已发布，有货的同学会来找你')
+    router.push({ path: '/wanted', hash: `#${w.id}` })
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '发布失败，请稍后重试', 'warn')
+  }
 }
 </script>
 

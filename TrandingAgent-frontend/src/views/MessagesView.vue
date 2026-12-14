@@ -3,9 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
-  Image,
   Info,
-  MoreHorizontal,
   Package,
   Search,
   Send,
@@ -16,7 +14,7 @@ import ProductArt from '@/components/ProductArt.vue'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 import { useAgentStore, verdictMeta } from '@/stores/agent'
 const market = useMarketStore()
-const { markRead, productById, sendMessage, state, toast, userById } = market
+const { ensureConversation, markRead, productById, sendMessage, state, toast, userById } = market
 const agent = useAgentStore()
 const { checkChat } = agent
 
@@ -69,22 +67,42 @@ function scrollToBottom() {
   })
 }
 
-function send() {
+async function send() {
   if (!active.value || !draft.value.trim()) return
-  sendMessage(active.value.id, draft.value)
-  draft.value = ''
-  scrollToBottom()
+  try {
+    await sendMessage(active.value.id, draft.value)
+    draft.value = ''
+    scrollToBottom()
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '发送失败，请稍后重试', 'warn')
+  }
 }
 
 function onEnter(e: KeyboardEvent) {
   if (e.isComposing) return
-  send()
+  void send()
 }
 
-onMounted(() => {
+onMounted(async () => {
+  const conversationId = route.query.conversation ? String(route.query.conversation) : ''
+  if (conversationId && state.conversations.some((c) => c.id === conversationId)) {
+    activeId.value = conversationId
+  }
   const peerId = route.query.peer ? String(route.query.peer) : ''
-  const found = state.conversations.find((c) => c.peerId === peerId)
-  if (found) activeId.value = found.id
+  const productId = route.query.product ? String(route.query.product) : ''
+  if (!activeId.value && peerId) {
+    const found = state.conversations.find((c) => c.peerId === peerId && (!productId || c.productId === productId))
+    if (found) {
+      activeId.value = found.id
+    } else {
+      try {
+        const conversation = await ensureConversation(peerId, productId || undefined)
+        activeId.value = conversation.id
+      } catch (error) {
+        toast(error instanceof Error ? error.message : '会话创建失败', 'warn')
+      }
+    }
+  }
   if (active.value) markRead(active.value.id)
   scrollToBottom()
 })
@@ -165,9 +183,6 @@ watch(activeId, scrollToBottom)
               <span class="h-1.5 w-1.5 rounded-full bg-teal" /> 在线 · 信用 {{ peer?.credit }}
             </p>
           </div>
-          <button class="grid h-8 w-8 place-items-center rounded-full text-ink3 transition hover:bg-haze2" aria-label="更多" @click="toast('会话设置（演示）')">
-            <MoreHorizontal :size="16" />
-          </button>
         </header>
 
         <!-- 商品卡 -->
@@ -244,12 +259,6 @@ watch(activeId, scrollToBottom)
         <!-- 输入 -->
         <div class="border-t border-ink/10 bg-haze/60 p-3">
           <div class="flex items-end gap-2 rounded-2xl border border-ink/15 bg-white/70 p-2 transition focus-within:border-ink/35">
-            <button class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink3 transition hover:bg-haze2" aria-label="发送图片" @click="toast('演示环境暂不支持上传图片')">
-              <Image :size="16" />
-            </button>
-            <button class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink3 transition hover:bg-haze2" aria-label="发送商品卡片" @click="toast('已把当前商品加入对话（演示）')">
-              <Package :size="16" />
-            </button>
             <textarea
               v-model="draft"
               rows="1"

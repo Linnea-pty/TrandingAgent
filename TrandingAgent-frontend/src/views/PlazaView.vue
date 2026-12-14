@@ -19,21 +19,29 @@ const list = computed(() =>
 
 const hot = computed(() => [...state.posts].sort((a, b) => b.likes - a.likes).slice(0, 4))
 
-function like(id: string) {
+async function like(id: string) {
   if (liked.value.includes(id)) {
     toast('你已经点过赞了', 'warn')
     return
   }
-  toggleLike(id)
-  liked.value = [...liked.value, id]
+  try {
+    await toggleLike(id)
+    liked.value = [...liked.value, id]
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '点赞失败，请稍后重试', 'warn')
+  }
 }
 
-function publish() {
+async function publish() {
   if (!form.value.title.trim()) return toast('给这条分享起个标题', 'warn')
   if (!form.value.body.trim()) return toast('内容还空着', 'warn')
-  addPost({ title: form.value.title.trim(), body: form.value.body.trim(), topic: form.value.topic })
-  form.value = { title: '', body: '', topic: '交易心得' }
-  composing.value = false
+  try {
+    await addPost({ title: form.value.title.trim(), body: form.value.body.trim(), topic: form.value.topic })
+    form.value = { title: '', body: '', topic: '交易心得' }
+    composing.value = false
+  } catch (error) {
+    toast(error instanceof Error ? error.message : '发布失败，请稍后重试', 'warn')
+  }
 }
 </script>
 
@@ -138,9 +146,9 @@ function publish() {
               >
                 <Heart :size="13" :class="liked.includes(p.id) ? 'fill-azure' : ''" /> {{ p.likes }}
               </button>
-              <button class="flex items-center gap-1.5 text-[11.5px] text-ink3 transition hover:text-ink" @click="toast('评论区在演示版中未开放')">
+              <span class="flex items-center gap-1.5 text-[11.5px] text-ink3">
                 <MessageSquare :size="13" /> {{ p.comments }}
-              </button>
+              </span>
               <span class="ml-auto font-mono text-[9px] uppercase tracking-widest text-ink3/70">校园广场</span>
             </footer>
           </article>
