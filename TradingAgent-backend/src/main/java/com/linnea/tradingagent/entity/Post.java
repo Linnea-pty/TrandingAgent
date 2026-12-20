@@ -1,14 +1,18 @@
 package com.linnea.tradingagent.entity;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import com.linnea.tradingagent.dto.PostMedia;
 
 import lombok.Data;
 
 @Data
-@TableName("posts")
+@TableName(value = "posts", autoResultMap = true)
 public class Post {
 
     @TableId
@@ -20,4 +24,8 @@ public class Post {
     private Integer likes;
     private Integer comments;
     private String topic;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<PostMedia> media;
+    private String monitorStatus;
+    private String monitorNote;
 }

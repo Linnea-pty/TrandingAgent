@@ -38,17 +38,25 @@ public class ProductService {
     private final FavoriteMapper favoriteMapper;
     private final UserMapper userMapper;
     private final ModerationService moderationService;
+    private final MonitorService monitorService;
     private final FileStorageService fileStorageService;
+    private final UserEventService userEventService;
+    private final ProfileAgentService profileAgentService;
 
     public ProductService(ProductMapper productMapper, ProductImageMapper productImageMapper,
                           FavoriteMapper favoriteMapper, UserMapper userMapper,
-                          ModerationService moderationService, FileStorageService fileStorageService) {
+                          ModerationService moderationService, MonitorService monitorService,
+                          FileStorageService fileStorageService, UserEventService userEventService,
+                          ProfileAgentService profileAgentService) {
         this.productMapper = productMapper;
         this.productImageMapper = productImageMapper;
         this.favoriteMapper = favoriteMapper;
         this.userMapper = userMapper;
         this.moderationService = moderationService;
+        this.monitorService = monitorService;
         this.fileStorageService = fileStorageService;
+        this.userEventService = userEventService;
+        this.profileAgentService = profileAgentService;
     }
 
     public PageResult<Product> list(String keyword, String category, String condition, String campus,
@@ -114,7 +122,7 @@ public class ProductService {
         filtered.sort(comparator);
 
         int safePage = Math.max(1, page);
-        int safeSize = Math.max(1, Math.min(size, 200));
+        int safeSize = Math.max(1, Math.min(size, 500));
         int from = Math.min((safePage - 1) * safeSize, filtered.size());
         int to = Math.min(from + safeSize, filtered.size());
         List<Product> pageItems = new ArrayList<>(filtered.subList(from, to));
@@ -155,6 +163,9 @@ public class ProductService {
         productMapper.insert(product);
         saveImages(product.getId(), request.images());
         attachImages(product);
+        // 审核 Agent 真实存档发布快照；监控 Agent 异步观察价格偏离 / 引流词
+        moderationService.captureSnapshot(product, "publish");
+        monitorService.observeListingAsync(product, "publish", List.of());
         return product;
     }
 
@@ -164,12 +175,27 @@ public class ProductService {
             throw BizException.forbidden("只能编辑自己发布的商品");
         }
         validate(request);
+        // 编辑同样要过发布预检，避免先发合规内容再改成违规内容绕过守门
+        PublishCheckResult check = moderationService.checkPublish(new PublishCheckRequest(
+                request.title(), request.desc(), request.condition(), request.category(),
+                request.price(), moderationImages(request.images())));
+        if ("block".equals(check.verdict())) {
+            String reason = check.findings().stream()
+                    .filter(f -> "block".equals(f.getVerdict()))
+                    .findFirst().map(f -> f.getRule() + "：" + f.getMessage())
+                    .orElse("内容未通过审核");
+            throw BizException.badRequest(reason);
+        }
         apply(product, request);
         product.setStatus("review");
         // 保留 id / seller / 统计字段
         productMapper.updateById(product);
         saveImages(id, request.images());
         attachImages(product);
+        // 修改前先比对新值与上一版快照，再把新内容存档为基线
+        List<String> drift = moderationService.driftFields(id);
+        moderationService.captureSnapshot(product, "update");
+        monitorService.observeListingAsync(product, "update", drift);
         return product;
     }
 
@@ -183,27 +209,50 @@ public class ProductService {
         favoriteMapper.delete(Wrappers.<Favorite>lambdaQuery().eq(Favorite::getProductId, id));
     }
 
-    public void adminDelete(String id) {
+    public void adminDelete(String userId, String id) {
+        if (!isAdmin(userId)) {
+            throw BizException.forbidden("仅运营账号可以删除商品");
+        }
         removeImages(id);
         productMapper.deleteById(id);
         favoriteMapper.delete(Wrappers.<Favorite>lambdaQuery().eq(Favorite::getProductId, id));
     }
 
-    public Product updateStatus(String id, String status) {
+    public Product updateStatus(String userId, String id, String status) {
         if (!List.of("on", "off", "sold", "review").contains(status)) {
             throw BizException.badRequest("非法的商品状态");
         }
         Product product = get(id);
+        boolean admin = isAdmin(userId);
+        if (!admin && !product.getSellerId().equals(userId)) {
+            throw BizException.forbidden("无权修改该商品状态");
+        }
+        if (!admin && "review".equals(product.getStatus())) {
+            throw BizException.forbidden("商品正在审核中，请等待审核结果");
+        }
         product.setStatus(status);
         productMapper.updateById(product);
         return product;
     }
 
-    public void incrementViews(String id) {
+    private boolean isAdmin(String userId) {
+        if (userId == null) {
+            return false;
+        }
+        User user = userMapper.selectById(userId);
+        return user != null && "admin".equals(user.getRole());
+    }
+
+    public void recordView(String userId, String id) {
         Product product = productMapper.selectById(id);
-        if (product != null) {
-            product.setViews((product.getViews() == null ? 0 : product.getViews()) + 1);
-            productMapper.updateById(product);
+        if (product == null) {
+            return;
+        }
+        product.setViews((product.getViews() == null ? 0 : product.getViews()) + 1);
+        productMapper.updateById(product);
+        if (userId != null && !userId.equals(product.getSellerId())) {
+            userEventService.recordDomain(userId, UserEventService.VIEW, "product", id, product.getTitle(), null);
+            profileAgentService.notifyActivity(userId, UserEventService.VIEW);
         }
     }
 
@@ -235,7 +284,7 @@ public class ProductService {
     }
 
     public Map<String, Object> toggleFavorite(String userId, String productId) {
-        get(productId);
+        Product product = get(productId);
         Favorite existing = favoriteMapper.selectOne(Wrappers.<Favorite>lambdaQuery()
                 .eq(Favorite::getUserId, userId)
                 .eq(Favorite::getProductId, productId)
@@ -252,6 +301,9 @@ public class ProductService {
             favoriteMapper.insert(favorite);
             favorited = true;
         }
+        String type = favorited ? UserEventService.FAVORITE : UserEventService.UNFAVORITE;
+        userEventService.recordDomain(userId, type, "product", productId, product.getTitle(), null);
+        profileAgentService.notifyActivity(userId, type);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("favorited", favorited);
         data.put("productId", productId);

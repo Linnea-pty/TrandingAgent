@@ -24,11 +24,21 @@ public class OrderService {
     private final OrderMapper orderMapper;
     private final ProductMapper productMapper;
     private final UserMapper userMapper;
+    private final ModerationService moderationService;
+    private final MonitorService monitorService;
+    private final UserEventService userEventService;
+    private final ProfileAgentService profileAgentService;
 
-    public OrderService(OrderMapper orderMapper, ProductMapper productMapper, UserMapper userMapper) {
+    public OrderService(OrderMapper orderMapper, ProductMapper productMapper, UserMapper userMapper,
+                        ModerationService moderationService, MonitorService monitorService,
+                        UserEventService userEventService, ProfileAgentService profileAgentService) {
         this.orderMapper = orderMapper;
         this.productMapper = productMapper;
         this.userMapper = userMapper;
+        this.moderationService = moderationService;
+        this.monitorService = monitorService;
+        this.userEventService = userEventService;
+        this.profileAgentService = profileAgentService;
     }
 
     public Order create(String userId, OrderCreateRequest request) {
@@ -63,6 +73,10 @@ public class OrderService {
                 new TimelineStep("交易完成", "待完成", false)
         ));
         orderMapper.insert(order);
+        // 下单时二次存档快照，并异步观察订单风险
+        moderationService.captureSnapshot(product, "order");
+        monitorService.observeOrderAsync(order, "created");
+        recordOrderEvent(userId, product);
         return order;
     }
 
@@ -89,7 +103,17 @@ public class OrderService {
                 new TimelineStep("约定面交", "待约定", false)
         ));
         orderMapper.insert(order);
+        moderationService.captureSnapshot(product, "order");
+        monitorService.observeOrderAsync(order, "created");
+        recordOrderEvent(userId, product);
         return order;
+    }
+
+    /** 下单是最强的需求信号：进入画像事件并触发异步重推理 */
+    private void recordOrderEvent(String userId, Product product) {
+        userEventService.recordDomain(userId, UserEventService.ORDER, "product", product.getId(),
+                product.getTitle(), "¥" + product.getPrice());
+        profileAgentService.notifyActivity(userId, UserEventService.ORDER);
     }
 
     public Order get(String userId, String id) {
@@ -98,7 +122,10 @@ public class OrderService {
             throw BizException.notFound("订单不存在");
         }
         if (!order.getBuyerId().equals(userId) && !order.getSellerId().equals(userId)) {
-            throw BizException.forbidden("无权查看该订单");
+            User user = userId == null ? null : userMapper.selectById(userId);
+            if (user == null || !"admin".equals(user.getRole())) {
+                throw BizException.forbidden("无权查看该订单");
+            }
         }
         return order;
     }
@@ -161,6 +188,7 @@ public class OrderService {
         }
         order.setTimeline(timeline);
         orderMapper.updateById(order);
+        monitorService.observeOrderAsync(order, "advance");
         return order;
     }
 
@@ -183,16 +211,24 @@ public class OrderService {
         }
         order.setTimeline(timeline);
         orderMapper.updateById(order);
+        monitorService.observeOrderAsync(order, "cancel");
         return order;
     }
 
-    public Order dispute(String id) {
+    public Order dispute(String userId, String id) {
         Order order = orderMapper.selectById(id);
         if (order == null) {
             throw BizException.notFound("订单不存在");
         }
+        if (!order.getBuyerId().equals(userId) && !order.getSellerId().equals(userId)) {
+            User user = userId == null ? null : userMapper.selectById(userId);
+            if (user == null || !"admin".equals(user.getRole())) {
+                throw BizException.forbidden("无权操作该订单");
+            }
+        }
         order.setDisputed(true);
         orderMapper.updateById(order);
+        monitorService.observeOrderAsync(order, "dispute");
         return order;
     }
 }

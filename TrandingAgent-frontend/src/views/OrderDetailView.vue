@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { storeToRefs } from 'pinia'
 import {
   ArrowLeft,
   Check,
   CircleDollarSign,
   Clock,
+  Gavel,
   MapPin,
   MessageCircle,
   Phone,
@@ -14,20 +16,54 @@ import {
 } from 'lucide-vue-next'
 import Avatar from '@/components/Avatar.vue'
 import ProductArt from '@/components/ProductArt.vue'
-import type { OrderStatus } from '@/types'
+import RiskDetailDrawer from '@/components/RiskDetailDrawer.vue'
+import { api } from '@/api'
+import type { AdminRiskContext, OrderStatus } from '@/types'
 
 import { money, orderCode, timeAgo, useMarketStore } from '@/stores/market'
 const market = useMarketStore()
-const { advanceOrder, cancelOrder, orderById, productById, state, toast, userById } = market
+const { isAdmin } = storeToRefs(market)
+const { advanceOrder, cancelOrder, loadAdminOrders, orderById, productById, state, toast, userById } = market
 
 const route = useRoute()
 const router = useRouter()
 
-const order = computed(() => orderById(String(route.params.id)))
+/** 运营后台进入订单详情时，订单在全平台列表中而不在当前用户订单里 */
+const order = computed(
+  () => orderById(String(route.params.id)) ?? state.adminOrders.find((o) => o.id === String(route.params.id)),
+)
 const product = computed(() => (order.value ? productById(order.value.productId) : undefined))
 const buyer = computed(() => (order.value ? userById(order.value.buyerId) : undefined))
 const seller = computed(() => (order.value ? userById(order.value.sellerId) : undefined))
 const role = computed(() => (order.value?.sellerId === state.userId ? 'seller' : 'buyer'))
+const isAdminView = computed(
+  () =>
+    Boolean(isAdmin.value) &&
+    Boolean(order.value) &&
+    order.value?.buyerId !== state.userId &&
+    order.value?.sellerId !== state.userId,
+)
+const adminLoading = ref(false)
+
+async function loadAdminOrderIfNeeded() {
+  if (order.value || !isAdmin.value) return
+  adminLoading.value = true
+  try {
+    await loadAdminOrders()
+  } finally {
+    adminLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadAdminOrderIfNeeded()
+})
+watch(
+  [() => route.params.id, () => isAdmin.value],
+  () => {
+    void loadAdminOrderIfNeeded()
+  },
+)
 
 /** 显示交易对方的联系电话，按隐私规则脱敏 */
 const phoneDisplay = computed(() => {
@@ -41,6 +77,32 @@ const statusStyle: Record<OrderStatus, string> = {
   交易中: 'bg-teal/10 text-teal border-teal/30',
   已完成: 'bg-ink/[0.06] text-ink3 border-ink/15',
   已取消: 'bg-azure/[0.07] text-azure border-azure/25',
+}
+
+/** 运营视角：查看生成该订单的交易 Agent 议价过程 */
+const negotiationOpen = ref(false)
+const negotiationLoading = ref(false)
+const negotiationContext = ref<AdminRiskContext | null>(null)
+
+async function openNegotiation() {
+  if (!order.value) return
+  negotiationOpen.value = true
+  negotiationLoading.value = true
+  negotiationContext.value = null
+  try {
+    const res = await api.adminOrderNegotiation(order.value.id)
+    if (!res.task) {
+      negotiationOpen.value = false
+      toast('该订单没有关联的交易 Agent 议价记录', 'warn')
+      return
+    }
+    negotiationContext.value = { task: res.task, order: res.order }
+  } catch (error) {
+    negotiationOpen.value = false
+    toast(error instanceof Error ? error.message : '加载议价过程失败', 'warn')
+  } finally {
+    negotiationLoading.value = false
+  }
 }
 
 async function advance() {
@@ -64,8 +126,11 @@ async function cancel() {
 
 <template>
   <div v-if="order" class="wrap py-7">
-    <button class="mb-5 flex items-center gap-1.5 text-[12px] text-ink3 transition hover:text-ink" @click="router.push('/orders')">
-      <ArrowLeft :size="13" /> 返回订单列表
+    <button
+      class="mb-5 flex items-center gap-1.5 text-[12px] text-ink3 transition hover:text-ink"
+      @click="router.push(isAdminView ? '/admin/orders' : '/orders')"
+    >
+      <ArrowLeft :size="13" /> {{ isAdminView ? '返回交易监控' : '返回订单列表' }}
     </button>
 
     <div class="flex flex-wrap items-start justify-between gap-4">
@@ -77,38 +142,45 @@ async function cancel() {
         <h1 class="mt-3 display text-[30px] font-semibold md:text-[36px]">
           {{ order.status === '已完成' ? '这笔交易完成了' : order.status === '已取消' ? '订单已取消' : '订单进行中' }}
         </h1>
-        <p class="mt-2 text-[12.5px] text-ink3">下单于 {{ new Date(order.createdAt).toLocaleString('zh-CN') }} · 你是{{ role === 'buyer' ? '买家' : '卖家' }}</p>
+        <p class="mt-2 text-[12.5px] text-ink3">
+          下单于 {{ new Date(order.createdAt).toLocaleString('zh-CN') }} ·
+          {{ isAdminView ? '运营视角' : `你是${role === 'buyer' ? '买家' : '卖家'}` }}
+        </p>
       </div>
       <div class="flex flex-wrap gap-2">
+        <button v-if="isAdminView" class="btn btn-sm" @click="openNegotiation">
+          <Gavel :size="13" /> 议价过程
+        </button>
         <button
+          v-if="!isAdminView"
           class="btn btn-ghost btn-sm"
           @click="router.push({ path: '/messages', query: { peer: role === 'buyer' ? seller?.id : buyer?.id } })"
         >
           <MessageCircle :size="13" /> 联系{{ role === 'buyer' ? '卖家' : '买家' }}
         </button>
         <button
-          v-if="order.status === '待确认' && role === 'seller'"
+          v-if="!isAdminView && order.status === '待确认' && role === 'seller'"
           class="btn btn-teal btn-sm"
           @click="advance"
         >
           确认订单
         </button>
         <button
-          v-if="order.status === '交易中'"
+          v-if="!isAdminView && order.status === '交易中'"
           class="btn btn-teal btn-sm"
           @click="advance"
         >
           <Check :size="13" /> 确认完成
         </button>
         <button
-          v-if="order.status === '已完成' && role === 'buyer' && !order.reviewed"
+          v-if="!isAdminView && order.status === '已完成' && role === 'buyer' && !order.reviewed"
           class="btn btn-primary btn-sm"
           @click="router.push(`/review/${order.id}`)"
         >
           <Star :size="13" /> 评价这笔交易
         </button>
         <button
-          v-if="order.status === '待确认'"
+          v-if="!isAdminView && order.status === '待确认'"
           class="btn btn-ghost btn-sm !text-ink3"
           @click="cancel"
         >
@@ -211,10 +283,24 @@ async function cancel() {
         </div>
       </aside>
     </div>
+
+    <RiskDetailDrawer
+      :open="negotiationOpen"
+      :loading="negotiationLoading"
+      title="交易 Agent 议价过程"
+      :context="negotiationContext"
+      @close="negotiationOpen = false"
+    />
+  </div>
+
+  <div v-else-if="adminLoading" class="wrap py-24 text-center">
+    <p class="display text-2xl font-semibold">正在加载订单…</p>
   </div>
 
   <div v-else class="wrap py-24 text-center">
     <p class="display text-2xl font-semibold">订单不存在</p>
-    <router-link to="/orders" class="btn btn-ink btn-sm mt-6">返回订单列表</router-link>
+    <router-link :to="isAdminView ? '/admin/orders' : '/orders'" class="btn btn-ink btn-sm mt-6">
+      {{ isAdminView ? '返回交易监控' : '返回订单列表' }}
+    </router-link>
   </div>
 </template>

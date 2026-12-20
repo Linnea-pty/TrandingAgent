@@ -11,7 +11,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.linnea.tradingagent.common.ApiResponse;
+import com.linnea.tradingagent.common.AuthContext;
 import com.linnea.tradingagent.dto.ChatCheckRequest;
+import com.linnea.tradingagent.dto.Finding;
+import com.linnea.tradingagent.dto.PostCheckRequest;
 import com.linnea.tradingagent.dto.PublishCheckRequest;
 import com.linnea.tradingagent.dto.PublishCheckResult;
 import com.linnea.tradingagent.service.ModerationService;
@@ -31,6 +34,11 @@ public class ModerationController {
         return ApiResponse.ok(moderationService.checkPublish(request));
     }
 
+    @PostMapping("/post-check")
+    public ApiResponse<PublishCheckResult> postCheck(@RequestBody PostCheckRequest request) {
+        return ApiResponse.ok(moderationService.checkPost(request));
+    }
+
     @PostMapping("/chat-check")
     public ApiResponse<Map<String, Object>> chatCheck(@RequestBody ChatCheckRequest request) {
         return ApiResponse.ok(moderationService.checkChat(request));
@@ -45,5 +53,12 @@ public class ModerationController {
     @GetMapping("/snapshot/{productId}")
     public ApiResponse<Map<String, Object>> snapshot(@PathVariable String productId) {
         return ApiResponse.ok(moderationService.snapshot(productId));
+    }
+
+    /** 人工复核反馈回流：confirmed / false_positive */
+    @PostMapping("/findings/{id}/feedback")
+    public ApiResponse<Finding> feedback(@PathVariable String id, @RequestBody Map<String, String> body) {
+        String feedback = body == null ? null : body.get("feedback");
+        return ApiResponse.ok(moderationService.feedback(id, feedback, AuthContext.requireUserId()));
     }
 }

@@ -2,6 +2,7 @@ package com.linnea.tradingagent.service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -13,6 +14,7 @@ import com.linnea.tradingagent.common.Ids;
 import com.linnea.tradingagent.common.TimeLabels;
 import com.linnea.tradingagent.dto.ChatCheckRequest;
 import com.linnea.tradingagent.dto.ChatMessage;
+import com.linnea.tradingagent.dto.Finding;
 import com.linnea.tradingagent.dto.MessageSendRequest;
 import com.linnea.tradingagent.entity.Conversation;
 import com.linnea.tradingagent.entity.MessageEntity;
@@ -32,13 +34,16 @@ public class ChatService {
     private final MessageMapper messageMapper;
     private final ProductMapper productMapper;
     private final ModerationService moderationService;
+    private final MonitorService monitorService;
 
     public ChatService(ConversationMapper conversationMapper, MessageMapper messageMapper,
-                       ProductMapper productMapper, ModerationService moderationService) {
+                       ProductMapper productMapper, ModerationService moderationService,
+                       MonitorService monitorService) {
         this.conversationMapper = conversationMapper;
         this.messageMapper = messageMapper;
         this.productMapper = productMapper;
         this.moderationService = moderationService;
+        this.monitorService = monitorService;
     }
 
     public List<Conversation> list(String userId) {
@@ -76,12 +81,20 @@ public class ChatService {
         if (text.isEmpty()) {
             throw BizException.badRequest("消息不能为空");
         }
-        var check = moderationService.checkChat(new ChatCheckRequest(id, text));
+        // 审核 Agent 结合最近对话做语义判断，避免单句误杀或漏掉变体引流
+        var check = moderationService.checkChat(new ChatCheckRequest(id, text), recentHistory(id));
         if ("block".equals(check.get("verdict"))) {
-            throw BizException.badRequest("该内容涉及校园违禁事项，不会进入聊天记录。");
+            String reason = "该内容涉及校园违禁事项，不会进入聊天记录。";
+            if (check.get("finding") instanceof Finding finding
+                    && finding.getMessage() != null && !finding.getMessage().isBlank()) {
+                reason = finding.getMessage();
+            }
+            throw BizException.badRequest(reason);
         }
         boolean fromBuyer = conversation.getOwnerId().equals(userId);
         MessageEntity message = appendMessage(conversation, fromBuyer, text);
+        // 监控 Agent 异步观察对话风险，不阻断发送、不发起对话
+        monitorService.observeChatAsync(conversation, userId, text);
         ChatMessage dto = toDto(message, false);
         return Map.of("message", dto, "conversationId", id);
     }
@@ -157,6 +170,21 @@ public class ChatService {
             }
         }
         return conversation;
+    }
+
+    /** 会话最近 6 条消息，按买家/卖家视角拼成上下文，供审核 Agent 判断交易意图 */
+    private List<String> recentHistory(String conversationId) {
+        List<MessageEntity> recent = messageMapper.selectList(Wrappers.<MessageEntity>lambdaQuery()
+                .eq(MessageEntity::getConversationId, conversationId)
+                .orderByDesc(MessageEntity::getId)
+                .last("limit 6"));
+        Collections.reverse(recent);
+        List<String> history = new ArrayList<>();
+        for (MessageEntity row : recent) {
+            String speaker = "me".equals(row.getSender()) ? "买家" : "卖家";
+            history.add(speaker + "：" + (row.getText() == null ? "" : row.getText()));
+        }
+        return history;
     }
 
     private Conversation requireParticipant(String userId, String id) {

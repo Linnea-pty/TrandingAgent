@@ -29,36 +29,54 @@ public class AuthService {
     }
 
     public Map<String, Object> login(LoginRequest request) {
-        String account = request.account() == null ? "" : request.account().trim();
-        User user = null;
-        if (!account.isBlank()) {
-            user = userMapper.selectOne(Wrappers.<User>lambdaQuery()
-                    .eq(User::getAccount, account)
-                    .or()
-                    .eq(User::getPhone, account)
-                    .last("limit 1"));
+        String account = request == null || request.account() == null ? "" : request.account().trim();
+        if (account.isBlank()) {
+            // 校园统一身份认证入口：未填写账号时使用演示账号
+            User demo = userMapper.selectById(properties.getDemoUserId());
+            if (demo == null) {
+                throw BizException.notFound("演示账号未初始化");
+            }
+            if (Boolean.TRUE.equals(demo.getBanned())) {
+                throw BizException.forbidden("该账号已被封禁");
+            }
+            return payload(demo);
         }
+        User user = userMapper.selectOne(Wrappers.<User>lambdaQuery()
+                .eq(User::getAccount, account)
+                .or()
+                .eq(User::getPhone, account)
+                .last("limit 1"));
         if (user == null) {
-            user = userMapper.selectById(properties.getDemoUserId());
-        }
-        if (user == null) {
-            throw BizException.notFound("演示账号未初始化");
+            throw BizException.badRequest("账号或密码不正确");
         }
         if (Boolean.TRUE.equals(user.getBanned())) {
             throw BizException.forbidden("该账号已被封禁");
+        }
+        String stored = user.getPassword();
+        String input = request.password() == null ? "" : request.password();
+        if (stored == null || stored.isBlank() || !stored.equals(input)) {
+            throw BizException.badRequest("账号或密码不正确");
         }
         return payload(user);
     }
 
     public Map<String, Object> register(LoginRequest request) {
-        String account = request.account() == null || request.account().isBlank()
+        String account = request == null || request.account() == null || request.account().isBlank()
                 ? "user" + System.currentTimeMillis()
                 : request.account().trim();
-        String name = request.name() == null || request.name().isBlank() ? "新同学" : request.name().trim();
+        Long existing = userMapper.selectCount(Wrappers.<User>lambdaQuery()
+                .eq(User::getAccount, account));
+        if (existing != null && existing > 0) {
+            throw BizException.badRequest("该账号已注册，请直接登录");
+        }
+        String name = request == null || request.name() == null || request.name().isBlank()
+                ? "新同学" : request.name().trim();
+        String password = request == null || request.password() == null || request.password().isBlank()
+                ? "123456" : request.password();
         User user = new User();
         user.setId(Ids.of("u"));
         user.setAccount(account);
-        user.setPassword(request.password() == null ? "123456" : request.password());
+        user.setPassword(password);
         user.setName(name);
         user.setCollege("未填写学院");
         user.setGrade("2026 级");
@@ -70,6 +88,7 @@ public class AuthService {
         user.setSold(0);
         user.setRating(new java.math.BigDecimal("5.0"));
         user.setBanned(false);
+        user.setRole("user");
         user.setCreatedAt(LocalDateTime.now());
         userMapper.insert(user);
         return payload(user);
@@ -79,6 +98,9 @@ public class AuthService {
         User user = userMapper.selectById(properties.getDemoUserId());
         if (user == null) {
             throw BizException.notFound("演示账号未初始化");
+        }
+        if (Boolean.TRUE.equals(user.getBanned())) {
+            throw BizException.forbidden("该账号已被封禁");
         }
         return payload(user);
     }

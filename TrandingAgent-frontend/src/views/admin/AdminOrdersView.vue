@@ -114,7 +114,7 @@ async function dispute(id: string) {
               <td class="table-cell text-[11px]">{{ o.method }}</td>
               <td class="table-cell font-mono text-[11.5px]">¥{{ money(o.price) }}</td>
               <td class="table-cell">
-                <span class="rounded-full px-2 py-0.5 font-mono text-[9.5px]" :class="statusCls[o.status]">{{ o.status }}</span>
+                <span class="inline-block whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[9.5px]" :class="statusCls[o.status]">{{ o.status }}</span>
               </td>
               <td class="table-cell font-mono text-[10px] text-ink3">{{ timeAgo(o.createdAt) }}</td>
               <td class="table-cell">

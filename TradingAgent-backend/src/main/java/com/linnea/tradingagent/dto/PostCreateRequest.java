@@ -1,4 +1,6 @@
 package com.linnea.tradingagent.dto;
 
-public record PostCreateRequest(String title, String body, String topic) {
+import java.util.List;
+
+public record PostCreateRequest(String title, String body, String topic, List<PostMedia> media) {
 }

@@ -21,5 +21,12 @@ public class ModerationFindingEntity {
     private String fixText;
     private String taskId;
     private String conversationId;
+    private String content;
+    private String evidence;
+    private Double confidence;
+    private String source;
+    private String feedback;
+    private String feedbackBy;
+    private LocalDateTime feedbackAt;
     private LocalDateTime createdAt;
 }

@@ -24,6 +24,20 @@ public class DatabaseMigration implements CommandLineRunner {
         addColumnIfMissing("users", "avatar_url", "VARCHAR(512) NULL");
         addColumnIfMissing("users", "avatar_key", "VARCHAR(512) NULL");
         addColumnIfMissing("conversations", "peer_unread", "INT NOT NULL DEFAULT 0");
+        addColumnIfMissing("agent_tasks", "suggest_wanted", "TINYINT(1) NOT NULL DEFAULT 0");
+        addColumnIfMissing("agent_tasks", "wanted_draft", "JSON NULL");
+        addColumnIfMissing("users", "role", "VARCHAR(16) NOT NULL DEFAULT 'user'");
+        addColumnIfMissing("posts", "media", "JSON NULL");
+        addColumnIfMissing("posts", "monitor_status", "VARCHAR(16) NOT NULL DEFAULT 'normal'");
+        addColumnIfMissing("posts", "monitor_note", "VARCHAR(255) NULL");
+        addColumnIfMissing("banners", "image_url", "VARCHAR(512) NULL");
+        addColumnIfMissing("moderation_findings", "content", "TEXT NULL");
+        addColumnIfMissing("moderation_findings", "evidence", "VARCHAR(512) NULL");
+        addColumnIfMissing("moderation_findings", "confidence", "DECIMAL(4,2) NULL");
+        addColumnIfMissing("moderation_findings", "source", "VARCHAR(16) NULL");
+        addColumnIfMissing("moderation_findings", "feedback", "VARCHAR(16) NULL");
+        addColumnIfMissing("moderation_findings", "feedback_by", "VARCHAR(32) NULL");
+        addColumnIfMissing("moderation_findings", "feedback_at", "DATETIME NULL");
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

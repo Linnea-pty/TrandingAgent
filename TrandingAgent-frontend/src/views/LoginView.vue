@@ -30,6 +30,11 @@ async function enter() {
   loading.value = true
   try {
     await market.login(account.value.trim(), password.value, identity.value, mode.value, nickname.value.trim())
+    if (mode.value === 'login' && market.me.role === 'admin') {
+      agent.reset()
+      router.push('/admin/dashboard')
+      return
+    }
     agent.reset()
     await agent.ensureAgentLoop()
     router.push(mode.value === 'login' ? '/' : '/verify')
@@ -44,6 +49,12 @@ async function sso() {
   loading.value = true
   try {
     await market.login('', '', '学号', 'login')
+    if (market.me.role === 'admin') {
+      agent.reset()
+      toast('已通过校园统一身份认证')
+      router.push('/admin/dashboard')
+      return
+    }
     agent.reset()
     await agent.ensureAgentLoop()
     toast('已通过校园统一身份认证')

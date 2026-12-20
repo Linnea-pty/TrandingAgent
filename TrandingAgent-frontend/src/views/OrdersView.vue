@@ -129,7 +129,7 @@ async function cancel(orderId: string) {
           <span class="font-mono text-[10px] uppercase tracking-wider text-ink3">订单号 {{ orderCode(o) }}</span>
           <span class="font-mono text-[10px] text-ink3">{{ timeAgo(o.createdAt) }}</span>
           <span class="ml-auto flex items-center gap-2">
-            <span class="rounded-full border px-2.5 py-0.5 font-mono text-[10px]" :class="statusStyle[o.status]">
+            <span class="inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[10px]" :class="statusStyle[o.status]">
               {{ o.status }}
             </span>
           </span>

@@ -1,21 +1,38 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, Check, Sparkles } from 'lucide-vue-next'
 import CategoryIcon from '@/components/CategoryIcon.vue'
 import { categories } from '@/data/mock'
 import type { Category } from '@/types'
 
 import { useMarketStore } from '@/stores/market'
+import { useAgentStore } from '@/stores/agent'
 const market = useMarketStore()
 const { addWanted, toast } = market
+const agent = useAgentStore()
 
+const route = useRoute()
 const router = useRouter()
-const title = ref('')
-const budget = ref('')
-const desc = ref('')
-const category = ref<Category>('书籍')
-const deadline = ref('一周内')
+const fromTaskId = computed(() => (typeof route.query.task === 'string' ? route.query.task : ''))
+
+function parseCategory(value: unknown): Category {
+  const v = typeof value === 'string' ? value : ''
+  if (categories.some((c) => c.name === v)) return v as Category
+  return fromTaskId.value ? '数码' : '书籍'
+}
+
+const deadlineOptions = ['三天内', '一周内', '两周内', '不着急']
+function parseDeadline(value: unknown) {
+  const v = typeof value === 'string' ? value : ''
+  return deadlineOptions.includes(v) ? v : '一周内'
+}
+
+const title = ref(String(route.query.title ?? '').slice(0, 30))
+const budget = ref(String(route.query.budget ?? ''))
+const desc = ref(String(route.query.desc ?? '').slice(0, 300))
+const category = ref<Category>(parseCategory(route.query.category))
+const deadline = ref(parseDeadline(route.query.deadline))
 const agreed = ref(false)
 
 const ready = computed(() => title.value.trim() && Number(budget.value) > 0 && desc.value.trim())
@@ -33,6 +50,13 @@ async function submit() {
       category: category.value,
       deadline: deadline.value,
     })
+    if (fromTaskId.value) {
+      try {
+        await agent.decideWanted(fromTaskId.value, true)
+      } catch {
+        /* 任务状态同步失败不影响求购已发布 */
+      }
+    }
     toast('求购已发布，有货的同学会来找你')
     router.push({ path: '/wanted', hash: `#${w.id}` })
   } catch (error) {
@@ -53,6 +77,9 @@ async function submit() {
         <h1 class="mt-2 display text-[32px] font-semibold md:text-[40px]">发布求购</h1>
         <p class="mt-2 max-w-lg text-[13px] leading-relaxed text-ink2/80">
           把需求说清楚：要什么、什么版本、能接受什么价位。求购信息会在大厅展示 14 天。
+        </p>
+        <p v-if="fromTaskId" class="mt-2 text-[11.5px] text-cyan">
+          小谦已根据任务预填求购信息，你可以修改后再发布。
         </p>
 
         <form class="mt-7 space-y-4" @submit.prevent="submit">

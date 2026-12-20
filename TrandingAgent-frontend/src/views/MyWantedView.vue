@@ -82,7 +82,7 @@ async function remove(id: string) {
                 <CategoryIcon :name="w.category" :size="11" /> {{ w.category }}
               </span>
               <span
-                class="rounded-full border px-2 py-0.5 font-mono text-[9.5px]"
+                class="inline-block whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[9.5px]"
                 :class="w.status === '招募中' ? 'border-teal/30 bg-teal/10 text-teal' : 'border-ink/15 bg-ink/[0.06] text-ink3'"
               >
                 {{ w.status }}

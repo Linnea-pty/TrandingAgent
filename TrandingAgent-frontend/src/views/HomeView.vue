@@ -48,9 +48,28 @@ const featured = computed(() =>
 const wantedTop = computed(() => state.wanted.slice(0, 3))
 const postsTop = computed(() => state.posts.slice(0, 3))
 
+const recs = computed(() => state.recommendations.slice(0, 4))
+
 function search(word?: string) {
-  router.push({ path: '/market', query: { q: word ?? keyword.value } })
+  const q = word ?? keyword.value
+  market.trackSearch(q)
+  router.push({ path: '/market', query: { q } })
 }
+
+function openRec(id: string) {
+  market.trackRecClick(id)
+}
+
+function dismissRec(id: string) {
+  market.dismissRecommendation(id)
+}
+
+onMounted(async () => {
+  await market.loadRecommendations()
+  market.trackImpressions(recs.value)
+})
+
+watch(recs, (list) => market.trackImpressions(list))
 
 const stats = computed(() => {
   const verified = state.users.filter((user) => user.verified).length
@@ -97,6 +116,10 @@ const pad = (n: number) => String(n).padStart(2, '0')
 
 const slide = ref(0)
 const paused = ref(false)
+/** 后台可配置的轮播切换间隔（秒），默认 6 秒 */
+const bannerIntervalMs = computed(() =>
+  Math.max(2, market.state.contentSettings?.bannerInterval ?? 6) * 1000,
+)
 /** 后台删减上线条目后索引可能越界，读取时统一收敛 */
 const slideIndex = computed(() =>
   banners.value.length ? Math.min(slide.value, banners.value.length - 1) : 0,
@@ -115,7 +138,7 @@ function startAuto() {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   timer = window.setInterval(() => {
     slide.value = (slideIndex.value + 1) % banners.value.length
-  }, 6000)
+  }, bannerIntervalMs.value)
 }
 
 function go(step: number) {
@@ -132,6 +155,7 @@ function goTo(i: number) {
 onMounted(startAuto)
 onBeforeUnmount(stopAuto)
 watch(() => banners.value.length, startAuto)
+watch(bannerIntervalMs, startAuto)
 watch(paused, (value) => (value ? stopAuto() : startAuto()))
 </script>
 
@@ -261,8 +285,23 @@ watch(paused, (value) => (value ? stopAuto() : startAuto()))
             :aria-label="`第 ${i + 1} 张，共 ${banners.length} 张`"
             :aria-hidden="i !== slideIndex"
           >
-            <div class="relative min-h-[136px] overflow-hidden px-5 py-5 sm:px-8 sm:py-6" :class="toneClass[b.tone] ?? 'bg-ink text-haze'">
+            <div
+              class="relative overflow-hidden px-5 py-5 sm:px-8 sm:py-6"
+              :class="[b.imageUrl ? 'min-h-[176px] bg-ink text-haze' : 'min-h-[136px]', b.imageUrl ? '' : (toneClass[b.tone] ?? 'bg-ink text-haze')]"
+            >
+              <img
+                v-if="b.imageUrl"
+                :src="b.imageUrl"
+                :alt="b.title"
+                class="absolute inset-0 h-full w-full object-cover"
+              />
               <div
+                v-if="b.imageUrl"
+                class="absolute inset-0 bg-gradient-to-r from-ink/80 via-ink/45 to-ink/10"
+                aria-hidden="true"
+              />
+              <div
+                v-if="!b.imageUrl"
                 class="pointer-events-none absolute inset-0 opacity-[0.16]"
                 style="background-image: radial-gradient(currentColor 0.7px, transparent 0.7px); background-size: 16px 16px"
                 aria-hidden="true"
@@ -338,6 +377,28 @@ watch(paused, (value) => (value ? stopAuto() : startAuto()))
         </div>
         <span class="btn btn-sm btn-primary shrink-0">进入 <ArrowRight :size="13" /></span>
       </router-link>
+    </section>
+
+    <!-- ================= 猜你需要（画像 Agent） ================= -->
+    <section v-if="recs.length" class="wrap pt-8">
+      <div class="flex items-end justify-between">
+        <div>
+          <p class="font-mono text-[10px] uppercase tracking-[0.26em] text-azure">Picked for you</p>
+          <h2 class="mt-1.5 font-serif text-[20px] font-semibold">小知 · 猜你需要</h2>
+        </div>
+        <router-link to="/market" class="link-u text-[12px] text-ink2">去大厅看更多</router-link>
+      </div>
+      <div class="mt-4 grid grid-cols-2 gap-x-5 gap-y-6 md:grid-cols-4">
+        <div v-for="p in recs" :key="p.id" @click.capture="openRec(p.id)">
+          <ProductCard :product="p" />
+          <button
+            class="mt-1 ml-auto block text-[10.5px] text-ink3/80 underline-offset-2 transition hover:text-azure hover:underline"
+            @click.prevent.stop="dismissRec(p.id)"
+          >
+            不感兴趣
+          </button>
+        </div>
+      </div>
     </section>
 
     <!-- ================= 分类 ================= -->

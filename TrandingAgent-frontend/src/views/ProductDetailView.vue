@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -20,6 +20,7 @@ import AppModal from '@/components/AppModal.vue'
 import CategoryIcon from '@/components/CategoryIcon.vue'
 import ProductArt from '@/components/ProductArt.vue'
 import ProductCard from '@/components/ProductCard.vue'
+import { api } from '@/api'
 import { campusSpots } from '@/data/mock'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
 import { storeToRefs } from 'pinia'
@@ -48,6 +49,40 @@ const related = computed(() => {
 })
 
 const spots = campusSpots.slice(0, 3)
+
+/** 浏览行为与停留时长 → 画像 Agent 的行为证据 */
+let enteredAt = Date.now()
+let viewedId = ''
+
+function trackView() {
+  const current = product.value
+  if (!current || current.id === viewedId) return
+  viewedId = current.id
+  enteredAt = Date.now()
+  api.recordProductView(current.id).catch(() => undefined)
+}
+
+function flushDwell() {
+  if (!viewedId) return
+  const stay = Date.now() - enteredAt
+  if (stay >= 1500) {
+    market.trackEvents([
+      { type: 'dwell', targetType: 'product', targetId: viewedId, dwellMs: Math.min(stay, 600000) },
+    ])
+  }
+  enteredAt = Date.now()
+}
+
+onMounted(trackView)
+watch(
+  () => route.params.id,
+  () => {
+    flushDwell()
+    viewedId = ''
+    trackView()
+  },
+)
+onBeforeUnmount(flushDwell)
 
 const reportReasons = ['疑似假货 / 高仿', '描述与实际不符', '价格异常', '引导站外交易', '其他']
 

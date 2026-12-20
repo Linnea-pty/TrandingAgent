@@ -56,6 +56,7 @@ public class AgentService {
     private final ProductMapper productMapper;
     private final OrderService orderService;
     private final ModerationService moderationService;
+    private final MonitorService monitorService;
     private final AiService aiService;
     private final SellerAgentService sellerAgentService;
     private final SseHub sseHub;
@@ -71,6 +72,7 @@ public class AgentService {
     public AgentService(AgentTaskMapper taskMapper, AgentLaneMapper laneMapper,
                         AgentLaneMessageMapper messageMapper, ProductMapper productMapper,
                         OrderService orderService, ModerationService moderationService,
+                        MonitorService monitorService,
                         AiService aiService, SellerAgentService sellerAgentService,
                         SseHub sseHub, AppProperties properties) {
         this.taskMapper = taskMapper;
@@ -79,6 +81,7 @@ public class AgentService {
         this.productMapper = productMapper;
         this.orderService = orderService;
         this.moderationService = moderationService;
+        this.monitorService = monitorService;
         this.aiService = aiService;
         this.sellerAgentService = sellerAgentService;
         this.sseHub = sseHub;
@@ -102,6 +105,36 @@ public class AgentService {
         if (task == null || !task.getUserId().equals(userId)) {
             throw BizException.notFound("任务不存在");
         }
+        attachLanes(task);
+        return task;
+    }
+
+    /** 运营视角：查看任意任务的完整议价过程（含三路议价与每轮消息），不做归属校验 */
+    public AgentTask adminGetTask(String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            return null;
+        }
+        AgentTask task = taskMapper.selectById(taskId);
+        if (task == null) {
+            return null;
+        }
+        attachLanes(task);
+        return task;
+    }
+
+    /** 运营视角：按订单反查对应的小谦议价任务 */
+    public AgentTask adminFindTaskByOrderId(String orderId) {
+        if (orderId == null || orderId.isBlank()) {
+            return null;
+        }
+        List<AgentTask> tasks = taskMapper.selectList(Wrappers.<AgentTask>lambdaQuery()
+                .eq(AgentTask::getOrderId, orderId)
+                .orderByDesc(AgentTask::getUpdatedAt)
+                .last("limit 1"));
+        if (tasks.isEmpty()) {
+            return null;
+        }
+        AgentTask task = tasks.get(0);
         attachLanes(task);
         return task;
     }
@@ -170,6 +203,7 @@ public class AgentService {
         task.setQuestions(questions);
         task.setLanes(new ArrayList<>());
         task.setSavings(0);
+        task.setSuggestWanted(false);
         task.setProgress(questions.isEmpty() ? 20 : 8);
         task.setHealth(new ArrayList<>());
         task.setPickup(new ArrayList<>());
@@ -248,21 +282,39 @@ public class AgentService {
                     + "」召回候选，审核 Agent 同步过滤", "info");
             save(task);
 
-            List<Product> sellable = productMapper.selectList(Wrappers.<Product>lambdaQuery()
-                            .eq(Product::getStatus, "on")
-                            .ne(Product::getSellerId, task.getUserId())
-                            .le(Product::getPrice, (int) Math.round(task.getBudget() * 1.2))
-                            .orderByAsc(Product::getPrice))
-                    .stream()
-                    .filter(product -> sellerAgentService.floorPrice(product) <= task.getBudget())
-                    .toList();
+            List<Product> onSale = productMapper.selectList(Wrappers.<Product>lambdaQuery()
+                    .eq(Product::getStatus, "on")
+                    .ne(Product::getSellerId, task.getUserId())
+                    .orderByAsc(Product::getPrice));
             String itemName = task.getNeeds().stream()
                     .filter(n -> "item".equals(n.getKey()))
                     .map(Requirement::getValue).findFirst().orElse("");
             String itemKey = coreKeyword(itemName);
             List<String> sizeTokens = sizeTokens(itemName);
+            boolean inStock = !itemKey.isBlank() && onSale.stream()
+                    .anyMatch(p -> normalize(p.getTitle()).contains(itemKey));
+            if (!inStock) {
+                task.setStatus("failed");
+                task.setProgress(100);
+                task.setSavings(0);
+                task.setSuggestedPrice(null);
+                task.setSuggestWanted(true);
+                task.setWantedDraft(aiService.draftWanted(task.getRawInput(), itemName, task.getBudget(),
+                        task.getCategory(), task.getDeadline(), task.getNeeds()));
+                task.setLanes(new ArrayList<>());
+                String displayItem = itemName.isBlank() || "闲置物品".equals(itemName)
+                        ? "「" + task.getRawInput() + "」" : "「" + itemName + "」";
+                addEvent(task, "在售商品中没有找到" + displayItem + "，小谦已起草求购信息，是否发布由你决定", "warn");
+                save(task);
+                publish(task);
+                return;
+            }
+            List<Product> sellable = onSale.stream()
+                    .filter(p -> p.getPrice() <= (int) Math.round(task.getBudget() * 1.2))
+                    .filter(p -> sellerAgentService.floorPrice(p) <= task.getBudget())
+                    .toList();
             List<Product> keywordMatched = sellable.stream()
-                    .filter(p -> !itemKey.isBlank() && normalize(p.getTitle()).contains(itemKey))
+                    .filter(p -> normalize(p.getTitle()).contains(itemKey))
                     .toList();
             List<Product> sizeMatched = keywordMatched.stream()
                     .filter(p -> sizeTokens.stream().allMatch(t -> normalize(p.getTitle()).contains(t)))
@@ -278,10 +330,12 @@ public class AgentService {
                 task.setStatus("failed");
                 task.setProgress(100);
                 task.setSavings(0);
+                task.setSuggestWanted(false);
                 task.setSuggestedPrice((int) Math.round(task.getBudget() * 1.25));
                 addEvent(task, "候选不足（仅 " + candidates.size() + " 个可交易），建议把预算放宽到 ¥"
                         + task.getSuggestedPrice() + " 或延长到周末", "warn");
                 save(task);
+                publish(task);
                 return;
             }
 
@@ -326,6 +380,8 @@ public class AgentService {
                 lanes.add(lane);
             }
             task.setLanes(lanes);
+            task.setSuggestWanted(false);
+            task.setWantedDraft(null);
             task.setStatus("negotiating");
             task.setProgress(44);
             addEvent(task, "召回 " + (candidates.size() + 3) + " 个候选，去重后选 3 路并行议价", "info");
@@ -413,6 +469,7 @@ public class AgentService {
             int buyerOffer = last.getPrice() != null && last.getPrice() > 0 ? last.getPrice() : lane.getPrice();
             int floor = sellerAgentService.floorPrice(product);
             int sellerQuote = lastPrice(lane, "seller", product.getPrice());
+            Integer prevSellerPrice = lastSellerPrice(lane);
             var reply = sellerAgentService.reply(product, buyerOffer, floor, sellerQuote, lane.getRounds());
 
             Finding finding = moderationService.validateLaneMessage(reply.text(), reply.price(),
@@ -427,6 +484,10 @@ public class AgentService {
                 laneMapper.updateById(lane);
                 task.setModeration(appendFinding(task, finding));
                 addEvent(task, laneLabel(lane) + " 路聊天触发审核拦截，已终止该路议价", "warn");
+                monitorService.observeNegotiationAsync(task.getId(), task.getTitle(), task.getUserId(),
+                        task.getBudget(), lane.getId(), lane.getSellerId(), lane.getProductId(),
+                        lane.getRounds(), prevSellerPrice, reply.price(), "blocked",
+                        lane.getMaxRounds() == null ? 8 : lane.getMaxRounds());
                 continue;
             }
 
@@ -438,6 +499,17 @@ public class AgentService {
             lane.setPrice(reply.price());
             lane.setHealth(new ArrayList<>(List.of(reply.accepted() ? "已达成一致" : "正在协商价格")));
             laneMapper.updateById(lane);
+
+            // 监控 Agent：对比相邻两轮卖家报价识别让步异常 / 报价回撤（首轮报价不视为让步）
+            String signal = monitorService.concessionSignal(prevSellerPrice, reply.price());
+            if (signal != null) {
+                ensureHealthItem(task, lane, signal, "warn");
+            }
+            monitorService.observeNegotiationAsync(task.getId(), task.getTitle(), task.getUserId(),
+                    task.getBudget(), lane.getId(), lane.getSellerId(), lane.getProductId(),
+                    lane.getRounds(), prevSellerPrice, reply.price(),
+                    reply.accepted() ? "won" : "running",
+                    lane.getMaxRounds() == null ? 8 : lane.getMaxRounds());
 
             if (reply.accepted()) {
                 settle(task, lane, product);
@@ -495,6 +567,20 @@ public class AgentService {
             }
         }
         return fallback;
+    }
+
+    /** 上一轮卖家真实报价；首轮卖家回复前返回 null，避免把「挂牌价→首次报价」误判为异常让步 */
+    private Integer lastSellerPrice(AgentLane lane) {
+        if (lane.getMessages() == null) {
+            return null;
+        }
+        for (int i = lane.getMessages().size() - 1; i >= 0; i--) {
+            AgentLaneMessage message = lane.getMessages().get(i);
+            if ("seller".equals(message.getSender()) && message.getPrice() != null && message.getPrice() > 0) {
+                return message.getPrice();
+            }
+        }
+        return null;
     }
 
     private AgentLaneMessage buildMessage(AgentLane lane, AgentTask task, String sender,
@@ -589,6 +675,8 @@ public class AgentService {
             task.setProgress(20);
             task.setSavings(0);
             task.setSuggestedPrice(null);
+            task.setSuggestWanted(false);
+            task.setWantedDraft(null);
             task.setRecommendedLaneId(null);
             task.setOrderId(null);
             addEvent(task, "预算调整为 ¥" + task.getBudget() + "，重新开始召回候选", "info");
@@ -637,6 +725,8 @@ public class AgentService {
             task.setLanes(new ArrayList<>());
             task.setSavings(0);
             task.setSuggestedPrice(null);
+            task.setSuggestWanted(false);
+            task.setWantedDraft(null);
             task.setRecommendedLaneId(null);
             task.setOrderId(null);
             task.setProgress(questions.isEmpty() ? 20 : 8);
@@ -651,6 +741,22 @@ public class AgentService {
                 scheduleSearch(taskId, 400);
             }
             return getTask(userId, taskId);
+        }
+    }
+
+    /** 用户决定是否根据“未找到商品”的建议发布求购 */
+    public AgentTask decideWanted(String userId, String taskId, boolean publish) {
+        synchronized (lockOf(taskId)) {
+            AgentTask task = getTask(userId, taskId);
+            if (!Boolean.TRUE.equals(task.getSuggestWanted())) {
+                return task;
+            }
+            task.setSuggestWanted(false);
+            addEvent(task, publish ? "你已根据小谦的建议发布求购，有货的同学会来回应"
+                    : "你选择暂不发布求购，小谦保留本次需求记录", "info");
+            save(task);
+            publish(task);
+            return task;
         }
     }
 
@@ -677,29 +783,8 @@ public class AgentService {
 
     public Map<String, Object> health(String userId, String taskId) {
         AgentTask task = getTask(userId, taskId);
-        List<Map<String, Object>> lanes = new ArrayList<>();
-        for (AgentLane lane : task.getLanes()) {
-            List<Map<String, String>> flags = new ArrayList<>();
-            if ("running".equals(lane.getStatus()) && lane.getRounds() >= 5) {
-                flags.add(Map.of("code", "ROUND_LIMIT", "level", "warn", "message", "轮次接近上限"));
-            }
-            if ("blocked".equals(lane.getStatus())) {
-                flags.add(Map.of("code", "SNAPSHOT_MISMATCH", "level", "warn", "message", "聊天触发合规拦截"));
-            }
-            lanes.add(Map.of("laneId", lane.getId(), "status", lane.getStatus(), "flags", flags));
-        }
-        List<Map<String, Object>> sellers = new ArrayList<>();
-        for (AgentLane lane : task.getLanes()) {
-            sellers.add(Map.of("sellerId", lane.getSellerId(), "responseMinutes", 3,
-                    "deals30d", 2, "warning", "backup".equals(lane.getStatus())));
-        }
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("taskId", taskId);
-        data.put("updatedAt", task.getUpdatedAt());
-        data.put("lanes", lanes);
-        data.put("sellers", sellers);
-        data.put("dispute", Map.of("risk", "low", "reasons", List.of()));
-        return data;
+        // 监控 Agent 实时计算卖家响应/成交/纠纷指标、快照漂移与风险观察队列
+        return monitorService.buildHealth(task);
     }
 
     /* ---------------------------------------------------------------- 工具 */
@@ -760,8 +845,12 @@ public class AgentService {
 
     public void ensureHealthItem(AgentTask task, AgentLane lane, String label, String tone) {
         List<HealthItem> health = task.getHealth() == null ? new ArrayList<>() : new ArrayList<>(task.getHealth());
-        health.add(new HealthItem(lane.getSellerId(), label, tone));
-        task.setHealth(health);
+        boolean exists = health.stream().anyMatch(h -> label.equals(h.getLabel())
+                && lane.getSellerId() != null && lane.getSellerId().equals(h.getSellerId()));
+        if (!exists) {
+            health.add(new HealthItem(lane.getSellerId(), label, tone));
+            task.setHealth(health);
+        }
     }
 
     private Object lockOf(String taskId) {

@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Package,
   ReceiptText,
+  ShieldCheck,
   Users,
 } from 'lucide-vue-next'
 import Avatar from '@/components/Avatar.vue'
@@ -25,6 +26,7 @@ const nav = [
   { label: '用户管理', to: '/admin/users', icon: Users },
   { label: '商品审核', to: '/admin/products', icon: Package },
   { label: '交易监控', to: '/admin/orders', icon: ReceiptText },
+  { label: '审核与风控', to: '/admin/risk', icon: ShieldCheck },
   { label: '举报与评价', to: '/admin/reports', icon: Flag },
   { label: '轮播与公告', to: '/admin/content', icon: Images },
 ]

@@ -1,12 +1,14 @@
 package com.linnea.tradingagent.controller;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -62,5 +64,15 @@ public class ContentController {
     public ApiResponse<Void> deleteNotice(@PathVariable String id) {
         communityService.deleteNotice(id);
         return ApiResponse.ok();
+    }
+
+    @GetMapping("/content/settings")
+    public ApiResponse<Map<String, Object>> contentSettings() {
+        return ApiResponse.ok(communityService.contentSettings());
+    }
+
+    @PutMapping("/content/settings")
+    public ApiResponse<Map<String, Object>> saveContentSettings(@RequestBody Map<String, Object> body) {
+        return ApiResponse.ok(communityService.saveContentSettings(body));
     }
 }

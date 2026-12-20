@@ -53,6 +53,6 @@ public class OrderController {
 
     @PostMapping("/{id}/dispute")
     public ApiResponse<Order> dispute(@PathVariable String id) {
-        return ApiResponse.ok(orderService.dispute(id));
+        return ApiResponse.ok(orderService.dispute(AuthContext.requireUserId(), id));
     }
 }

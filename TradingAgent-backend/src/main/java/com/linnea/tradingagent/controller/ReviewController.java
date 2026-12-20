@@ -43,7 +43,7 @@ public class ReviewController {
 
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable String id) {
-        reviewService.delete(id);
+        reviewService.delete(AuthContext.requireUserId(), id);
         return ApiResponse.ok();
     }
 }

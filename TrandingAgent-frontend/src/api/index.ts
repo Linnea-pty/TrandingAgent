@@ -1,19 +1,29 @@
 import type {
+  AdminRiskContext,
+  AdminUserProfile,
   AgentTask,
   Banner,
+  BehaviorEventInput,
   Category,
+  ContentSettings,
   Conversation,
   Condition,
   ModerationFinding,
+  MonitorAlert,
   Notice,
   Order,
   Post,
+  PostComment,
   Product,
+  RecommendationFeed,
   Report,
   Review,
   SellerNegotiation,
+  StoredVideo,
+  TaskHealth,
   User,
   Wanted,
+  PostMedia,
 } from '@/types'
 import { clearToken, getToken, http, setToken } from '@/api/http'
 
@@ -35,6 +45,7 @@ export interface BootstrapData {
   reports: Report[]
   banners: Banner[]
   notices: Notice[]
+  contentSettings: ContentSettings
   favorites: string[]
   favoriteProducts: Product[]
   stats: Record<string, number>
@@ -114,10 +125,15 @@ export function resetSession() {
 export const api = {
   bootstrap: () => http.get<BootstrapData>('/bootstrap'),
 
-  uploadImage: (file: File, scene: 'product' | 'avatar' = 'product') => {
+  uploadImage: (file: File, scene: 'product' | 'avatar' | 'post' | 'banner' = 'product') => {
     const form = new FormData()
     form.append('file', file)
     return http.upload<StoredImage>(`/files/images?scene=${scene}`, form)
+  },
+  uploadVideo: (file: File, scene: 'post' | 'product' = 'post') => {
+    const form = new FormData()
+    form.append('file', file)
+    return http.upload<StoredVideo>(`/files/videos?scene=${scene}`, form)
   },
   updateAvatar: (objectKey: string) => http.post<User>('/users/me/avatar', { objectKey }),
 
@@ -153,8 +169,20 @@ export const api = {
   deleteWanted: (id: string) => http.del<void>(`/wanted/${id}`),
 
   /* posts */
-  createPost: (input: { title: string; body: string; topic: string }) => http.post<Post>('/posts', input),
+  createPost: (input: { title: string; body: string; topic: string; media?: PostMedia[] }) =>
+    http.post<Post>('/posts', input),
   likePost: (id: string) => http.post<Post>(`/posts/${id}/like`),
+  postComments: (id: string) => http.get<PostComment[]>(`/posts/${id}/comments`),
+  addComment: (id: string, body: string) => http.post<PostComment>(`/posts/${id}/comments`, { body }),
+  deleteComment: (postId: string, commentId: string) =>
+    http.del<void>(`/posts/${postId}/comments/${commentId}`),
+
+  /* 画像与推荐 */
+  recordProductView: (id: string) => http.post<void>(`/products/${id}/view`),
+  reportEvents: (events: BehaviorEventInput[]) => http.post<{ accepted: number }>('/events', events),
+  recommendations: (limit = 12) => http.get<RecommendationFeed>(`/agent/recommendations?limit=${limit}`),
+  dismissRecommendation: (productId: string) =>
+    http.post<{ productId: string; dismissed: boolean }>('/agent/recommendations/dismiss', { productId }),
 
   /* conversations */
   ensureConversation: (peerId: string, productId?: string) =>
@@ -186,9 +214,21 @@ export const api = {
   deleteBanner: (id: string) => http.del<void>(`/banners/${id}`),
   addNotice: (text: string) => http.post<Notice>('/notices', { text }),
   deleteNotice: (id: string) => http.del<void>(`/notices/${id}`),
+  saveContentSettings: (input: ContentSettings) =>
+    http.put<ContentSettings>('/content/settings', input),
 
   /* admin */
   adminStats: () => http.get<Record<string, number>>('/admin/stats'),
+  adminUserProfile: (id: string) =>
+    http.get<AdminUserProfile>(`/admin/users/${encodeURIComponent(id)}/profile`),
+  adminAlertDetail: (id: string) =>
+    http.get<{ alert: MonitorAlert; context: AdminRiskContext }>(`/admin/monitor/alerts/${encodeURIComponent(id)}`),
+  adminFindingDetail: (id: string) =>
+    http.get<{ finding: ModerationFinding; context: AdminRiskContext }>(
+      `/admin/moderation/findings/${encodeURIComponent(id)}`,
+    ),
+  adminOrderNegotiation: (id: string) =>
+    http.get<{ order: Order; task: AgentTask | null }>(`/admin/orders/${encodeURIComponent(id)}/negotiation`),
 
   /* agent */
   createTask: (rawInput: string) => http.post<{ task: AgentTask }>('/agent/tasks', { rawInput }),
@@ -201,6 +241,8 @@ export const api = {
     http.patch<{ task: AgentTask }>(`/agent/tasks/${taskId}`, input),
   restartTask: (taskId: string, rawInput: string) =>
     http.post<{ task: AgentTask }>(`/agent/tasks/${taskId}/restart`, { rawInput }),
+  decideWanted: (taskId: string, publish: boolean) =>
+    http.post<{ task: AgentTask }>(`/agent/tasks/${taskId}/wanted-decision?publish=${publish}`),
   agentTasks: () => http.get<{ items: AgentTask[]; total: number }>('/agent/tasks'),
   sellerNegotiations: () =>
     http.get<{ items: SellerNegotiation[]; total: number }>('/agent/seller/negotiations'),
@@ -208,6 +250,23 @@ export const api = {
 
   /* moderation */
   publishCheck: (input: PublishCheckPayload) => http.post<PublishCheckResult>('/moderation/publish-check', input),
+  postCheck: (input: { title: string; body: string; topic: string; media?: PostMedia[] }) =>
+    http.post<PublishCheckResult>('/moderation/post-check', input),
   chatCheck: (text: string, conversationId?: string) =>
     http.post<ChatCheckResult>('/moderation/chat-check', { text, conversationId }),
+  moderationQueue: (scene = 'all', limit = 60) =>
+    http.get<{ items: ModerationFinding[]; total: number }>(
+      `/moderation/queue?scene=${encodeURIComponent(scene)}&limit=${limit}`,
+    ),
+  moderationFeedback: (id: string, feedback: 'confirmed' | 'false_positive') =>
+    http.post<ModerationFinding>(`/moderation/findings/${id}/feedback`, { feedback }),
+
+  /* monitor */
+  monitorAlerts: (status = 'all', type = 'all', limit = 100) =>
+    http.get<{ items: MonitorAlert[]; total: number }>(
+      `/monitor/alerts?status=${encodeURIComponent(status)}&type=${encodeURIComponent(type)}&limit=${limit}`,
+    ),
+  monitorFeedback: (id: string, disposition: 'confirmed' | 'false_positive') =>
+    http.post<MonitorAlert>(`/monitor/alerts/${id}/feedback`, { disposition }),
+  taskHealth: (taskId: string) => http.get<TaskHealth>(`/monitor/tasks/${taskId}/health`),
 }

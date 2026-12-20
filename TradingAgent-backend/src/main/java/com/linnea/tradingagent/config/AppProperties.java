@@ -14,6 +14,7 @@ public class AppProperties {
         private String root = "./uploads";
         private String publicPrefix = "/uploads";
         private int maxSizeMb = 5;
+        private int videoMaxSizeMb = 50;
         private int maxDimension = 1600;
 
         public String getRoot() {
@@ -46,6 +47,14 @@ public class AppProperties {
 
         public void setMaxDimension(int maxDimension) {
             this.maxDimension = maxDimension;
+        }
+
+        public int getVideoMaxSizeMb() {
+            return videoMaxSizeMb;
+        }
+
+        public void setVideoMaxSizeMb(int videoMaxSizeMb) {
+            this.videoMaxSizeMb = videoMaxSizeMb;
         }
     }
 

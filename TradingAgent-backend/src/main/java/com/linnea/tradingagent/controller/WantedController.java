@@ -40,12 +40,13 @@ public class WantedController {
 
     @PatchMapping("/{id}/status")
     public ApiResponse<Wanted> status(@PathVariable String id, @RequestBody Map<String, String> body) {
-        return ApiResponse.ok(communityService.wantedStatus(id, body.getOrDefault("status", "招募中")));
+        return ApiResponse.ok(communityService.wantedStatus(
+                id, body.getOrDefault("status", "招募中"), AuthContext.requireUserId()));
     }
 
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable String id) {
-        communityService.deleteWanted(id);
+        communityService.deleteWanted(id, AuthContext.requireUserId());
         return ApiResponse.ok();
     }
 }

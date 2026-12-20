@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ChevronRight,
@@ -56,6 +56,21 @@ watch(
   },
 )
 
+const recs = computed(() => market.state.recommendations.slice(0, 8))
+
+onMounted(async () => {
+  await market.loadRecommendations()
+  market.trackImpressions(recs.value)
+})
+
+function openRec(id: string) {
+  market.trackRecClick(id)
+}
+
+function dismissRec(id: string) {
+  market.dismissRecommendation(id)
+}
+
 const results = computed(() => {
   const min = priceMin.value ? Number(priceMin.value) : 0
   const max = priceMax.value ? Number(priceMax.value) : Number.POSITIVE_INFINITY
@@ -105,6 +120,7 @@ function clearAll() {
 }
 
 function search() {
+  market.trackSearch(keyword.value)
   router.replace({ path: '/market', query: keyword.value ? { q: keyword.value } : {} })
 }
 </script>
@@ -149,6 +165,28 @@ function search() {
         </button>
       </div>
     </div>
+
+    <!-- ================= 画像推荐（Agent 为你挑选） ================= -->
+    <section v-if="recs.length" class="mt-7 rounded-2xl border border-ink/10 bg-[#F7FBFF] p-5">
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p class="font-mono text-[10px] uppercase tracking-[0.24em] text-azure">Picked for you</p>
+          <h2 class="mt-1 font-serif text-[20px] font-semibold">小知为你挑的</h2>
+        </div>
+        <span class="font-mono text-[10px] text-ink3">结合你的浏览、收藏与广场动态持续更新</span>
+      </div>
+      <div class="mt-4 grid grid-cols-2 gap-x-5 gap-y-6 md:grid-cols-4">
+        <div v-for="p in recs" :key="p.id" @click.capture="openRec(p.id)">
+          <ProductCard :product="p" />
+          <button
+            class="mt-1 ml-auto block text-[10.5px] text-ink3/80 underline-offset-2 transition hover:text-azure hover:underline"
+            @click.prevent.stop="dismissRec(p.id)"
+          >
+            不感兴趣
+          </button>
+        </div>
+      </div>
+    </section>
 
     <div class="mt-7 grid gap-8 lg:grid-cols-[236px_1fr]">
       <!-- 筛选 -->

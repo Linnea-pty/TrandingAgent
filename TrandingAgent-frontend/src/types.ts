@@ -19,6 +19,7 @@ export interface User {
   sold: number
   rating: number
   banned?: boolean
+  role?: 'admin' | 'buyer' | 'seller' | 'user'
   account?: string
   phone?: string
   email?: string
@@ -72,6 +73,7 @@ export interface Order {
   note: string
   timeline: TimelineStep[]
   reviewed: boolean
+  disputed?: boolean
 }
 
 export interface Wanted {
@@ -86,6 +88,22 @@ export interface Wanted {
   status: '招募中' | '已完成'
 }
 
+export interface PostMedia {
+  type: 'image' | 'video'
+  url: string
+  thumbUrl?: string
+  width?: number
+  height?: number
+  duration?: number
+}
+
+export interface StoredVideo {
+  url: string
+  objectKey: string
+  mimeType?: string
+  size?: number
+}
+
 export interface Post {
   id: string
   title: string
@@ -95,6 +113,69 @@ export interface Post {
   likes: number
   comments: number
   topic: string
+  media?: PostMedia[]
+  monitorStatus?: 'normal' | 'watch' | 'high'
+  monitorNote?: string
+}
+
+export interface PostComment {
+  id: string
+  postId: string
+  userId: string
+  body: string
+  createdAt: string
+}
+
+/* ---------------------------------------------------------------- 画像与推荐域 */
+
+export interface RecommendationFeed {
+  items: Product[]
+  generatedAt?: string | null
+  version?: number
+}
+
+export interface ProfileInterest {
+  name: string
+  weight: number
+  evidence?: string
+}
+
+export interface AdminUserProfile {
+  userId: string
+  tags: string[]
+  interests: ProfileInterest[]
+  summary: string
+  lastActiveAt?: string | null
+  lastReasonedAt?: string | null
+  version?: number
+}
+
+export interface BehaviorEventInput {
+  type: 'search' | 'dwell' | 'rec_impression' | 'rec_click' | 'rec_dismiss'
+  targetType?: string
+  targetId?: string
+  content?: string
+  dwellMs?: number
+}
+
+/** 监控 Agent 写入的结构化风险观察 */
+export interface MonitorAlert {
+  id: string
+  alertType: 'content' | 'listing' | 'negotiation' | 'dispute' | 'chat' | string
+  riskLabel: 'watch' | 'high' | string
+  targetType: string
+  targetId: string
+  userId?: string | null
+  title: string
+  summary: string
+  evidence?: string[]
+  suggestion?: string | null
+  confidence?: number | null
+  status: 'open' | 'confirmed' | 'dismissed' | string
+  disposition?: 'confirmed' | 'false_positive' | null
+  handledBy?: string | null
+  handledAt?: string | null
+  createdAt: string
 }
 
 export interface ChatMessage {
@@ -140,7 +221,13 @@ export interface Banner {
   title: string
   sub: string
   tone: string
+  imageUrl?: string
   on: boolean
+}
+
+export interface ContentSettings {
+  bannerInterval: number
+  noticeInterval: number
 }
 
 export interface Notice {
@@ -229,11 +316,46 @@ export interface SellerNegotiation {
 export interface ModerationFinding {
   id: string
   verdict: Verdict
-  scene: 'publish' | 'chat' | 'snapshot'
+  scene: 'publish' | 'post' | 'chat' | 'snapshot'
   rule: string
   target: string
   message: string
   fix?: string
+  /** 命中的原文证据片段 */
+  evidence?: string
+  /** 0~1 置信度 */
+  confidence?: number
+  /** 结论来源：rule / llm */
+  source?: string
+  /** 人工复核结果：confirmed / false_positive */
+  feedback?: string
+  /** 触发审核的完整原文/上下文快照 */
+  content?: string
+  taskId?: string
+  conversationId?: string
+  createdAt?: string
+}
+
+/** 审核端详情上下文：告警/审核记录关联的业务对象 */
+export interface AdminRiskContext {
+  task?: AgentTask
+  product?: Product
+  post?: Post
+  order?: Order
+  conversation?: {
+    id: string
+    buyerId: string
+    sellerId: string
+    productId?: string
+    updatedAt?: string
+    messages: {
+      speaker: string
+      senderId?: string
+      text?: string
+      time?: string
+      createdAt?: string
+    }[]
+  }
 }
 
 /** 取货路线节点 */
@@ -256,6 +378,7 @@ export interface TaskEvent {
 /** 自主交易任务 */
 export interface AgentTask {
   id: string
+  userId?: string
   rawInput: string
   title: string
   createdAt: string
@@ -274,5 +397,38 @@ export interface AgentTask {
   pickup: PickupStep[]
   events: TaskEvent[]
   moderation: ModerationFinding[]
+  suggestWanted?: boolean
+  wantedDraft?: WantedDraft | null
+}
+
+/** 监控 Agent 实时健康度画像 */
+export interface TaskHealth {
+  taskId: string
+  updatedAt?: string
+  lanes: {
+    laneId: string
+    sellerId?: string
+    status: string
+    flags: { code: string; level: string; message: string }[]
+  }[]
+  sellers: {
+    sellerId: string
+    responseMinutes: number
+    responseMeasured?: boolean
+    deals30d: number
+    disputes30d?: number
+    warning: boolean
+    warningReason?: string
+  }[]
+  dispute: { risk: 'low' | 'medium' | 'high'; reasons: string[] }
+  alerts?: { id: string; alertType: string; riskLabel: string; summary: string; suggestion?: string }[]
+}
+
+export interface WantedDraft {
+  title?: string
+  budget?: number
+  desc?: string
+  category?: string
+  deadline?: string
 }
 

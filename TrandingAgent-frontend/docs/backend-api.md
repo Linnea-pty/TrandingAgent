@@ -375,11 +375,15 @@ data: {"recommendedLaneId":"lane-a","price":835,"savings":65}
         "rule": "R-102 站外交易",
         "target": "27 寸 2K 显示器",
         "message": "描述中出现站外联系方式或私下转账引导。",
-        "fix": "删除联系方式，改用平台内「私聊」与「立即购买」。"
+        "fix": "删除联系方式，改用平台内「私聊」与「立即购买」。",
+        "evidence": "加微信",
+        "confidence": 1.0,
+        "source": "rule"
       }
     ],
     "snapshotId": null,
-    "latencyMs": 38
+    "latencyMs": 38,
+    "degraded": false
   }
 }
 ```
@@ -387,9 +391,12 @@ data: {"recommendedLaneId":"lane-a","price":835,"savings":65}
 约定：
 
 - `block` → 前端拦截提交；`suggest` → 允许提交但展示建议；`pass` → 通过。
-- 通过时服务端落快照（`snapshotId` 非空），供纠纷比对。
-- 频控 30 次/分钟；模型不可用时降级为规则引擎并返回 `degraded: true`，不阻塞发布。
-- 目标延迟：规则 ≤50ms，模型补充异步回写。
+- 分层裁决：L0 确定性规则守底线（`source: "rule"`，置信度 1.0）；未命中 `block` 时追加 LLM 语义层（`source: "llm"`，识别谐音/拆字/emoji 变体、上下文交易意图），每条结论必须带原文证据 `evidence` 与 `confidence`。
+- 低置信度保护：模型给出的 `block` 若 `confidence < 0.65` 自动降级为 `suggest`，不拦截发布。
+- 未配置模型或调用失败时降级为纯规则引擎并返回 `degraded: true`，不阻塞发布。
+- 真实快照在商品创建/编辑、下单时写入 `moderation_snapshots`；预检接口本身只做裁决，`snapshotId` 为 `null`。
+- 聊天合规会携带最近 6 条会话上下文，避免单句追问被误杀；`block` 由前端阻止发送，服务端发送接口二次拦截。
+- 人工复核结论通过 `feedback` 回流：`confirmed`（确认违规）/ `false_positive`（判定误报），会作为后续同场景语义审核的校准样例。
 
 ### ⑪ 聊天合规（同步，不阻断）
 
@@ -411,7 +418,10 @@ data: {"recommendedLaneId":"lane-a","price":835,"savings":65}
       "rule": "R-204 交易沟通",
       "target": "当前输入",
       "message": "平台内沟通可保留议价与交易凭证，建议不要引导到站外。",
-      "fix": "「加微信转账」→「我们在平台内确认，约在图书馆面交」。"
+      "fix": "「加微信转账」→「我们在平台内确认，约在图书馆面交」。",
+      "evidence": "加我微信转账",
+      "confidence": 0.92,
+      "source": "llm"
     }
   }
 }
@@ -425,10 +435,42 @@ data: {"recommendedLaneId":"lane-a","price":835,"savings":65}
 `GET /api/moderation/queue?scene=publish&limit=20`
 
 ```json
-{ "code": 0, "data": { "items": [ { "id": "mq1", "verdict": "suggest", "rule": "R-201 绝对化用语", "target": "「全网最低价 iPad」" } ], "total": 3 } }
+{
+  "code": 0,
+  "data": {
+    "items": [
+      {
+        "id": "mq1",
+        "verdict": "suggest",
+        "scene": "publish",
+        "rule": "R-201 绝对化用语",
+        "target": "「全网最低价 iPad」",
+        "message": "标题/描述含绝对化用语，容易被举报且不利于信任。",
+        "fix": "改为更客观的表述",
+        "evidence": "全网最低价",
+        "confidence": 0.88,
+        "source": "llm",
+        "feedback": null
+      }
+    ],
+    "total": 3
+  }
+}
 ```
 
-### ⑬ 发布快照与差异
+### ⑬ 人工复核反馈（同步守门的记忆回流）
+
+`POST /api/moderation/findings/{findingId}/feedback`
+
+```json
+{ "feedback": "confirmed" }
+```
+
+- `feedback` 取值 `confirmed`（确认违规）/ `false_positive`（判定误报）。
+- 返回更新后的 `Finding`；后续同场景语义审核会把最近 5 条人工结论作为校准样例。
+- 管理后台 `/admin/risk` 的「审核记录」页签可直接操作。
+
+### ⑭ 发布快照与差异
 
 `GET /api/moderation/snapshot/{productId}`
 
@@ -438,21 +480,29 @@ data: {"recommendedLaneId":"lane-a","price":835,"savings":65}
   "data": {
     "productId": "p16",
     "snapshotId": "snap-9f21",
-    "capturedAt": "2026-11-20T10:12:00+08:00",
+    "capturedAt": "2026-11-20T10:12:00",
+    "scene": "publish",
+    "baseline": false,
+    "driftCount": 2,
     "difference": [
-      { "field": "成色", "listed": "几乎全新", "actual": "背板 3cm 划痕（买家实拍）", "verdict": "suggest" },
-      { "field": "配件", "listed": "含原装电源 + DP 线", "actual": "仅第三方电源", "verdict": "block" },
-      { "field": "价格", "listed": "¥960", "actual": "议价成交 ¥900", "verdict": "pass" }
+      { "field": "标题", "listed": "iPad Air 5 64G", "actual": "iPad Air 5 64G", "verdict": "pass" },
+      { "field": "描述", "listed": "几乎全新，仅拆封", "actual": "几乎全新，背板有划痕", "verdict": "suggest" },
+      { "field": "价格", "listed": "960", "actual": "900", "verdict": "suggest" },
+      { "field": "成色", "listed": "几乎全新", "actual": "九成新", "verdict": "suggest" },
+      { "field": "图片数量", "listed": "4", "actual": "3", "verdict": "suggest" }
     ]
   }
 }
 ```
 
+- 快照在商品创建/编辑、订单创建时真实存档（标题、描述、价格、成色、图片地址等），不再返回占位文案。
+- 若历史商品从未存档，首次查询会自动建立基线并返回 `baseline: true`。
+
 ---
 
 ## 7. 监控 Agent 接口
 
-### ⑭ 任务健康度
+### ⑮ 任务健康度（实时计算）
 
 `GET /api/monitor/tasks/{taskId}/health`
 
@@ -461,19 +511,68 @@ data: {"recommendedLaneId":"lane-a","price":835,"savings":65}
   "code": 0,
   "data": {
     "taskId": "task-8f2a",
-    "updatedAt": "2026-11-22T18:31:00+08:00",
+    "updatedAt": "2026-11-22T18:31:00",
     "lanes": [
-      { "laneId": "lane-b", "status": "running", "flags": [{ "code": "SLOW_SELLER", "level": "warn", "message": "卖家 7 分钟未回复" }] }
+      {
+        "laneId": "lane-b",
+        "sellerId": "u3",
+        "status": "running",
+        "flags": [
+          { "code": "ROUND_LIMIT", "level": "warn", "message": "轮次接近上限（6/8）" },
+          { "code": "CONCESSION_ABNORMAL", "level": "warn", "message": "单轮让步 22%（¥860 → ¥670）" }
+        ]
+      }
     ],
-    "sellers": [{ "sellerId": "u3", "responseMinutes": 7, "deals30d": 2, "warning": true }],
-    "dispute": { "risk": "low", "reasons": [] }
+    "sellers": [
+      {
+        "sellerId": "u3",
+        "responseMinutes": 7.5,
+        "responseMeasured": true,
+        "deals30d": 2,
+        "disputes30d": 0,
+        "warning": true,
+        "warningReason": "平均响应 7.5 分钟，偏慢"
+      }
+    ],
+    "dispute": { "risk": "medium", "reasons": ["单轮让步 22%（¥860 → ¥670）"] },
+    "alerts": [
+      {
+        "id": "ma-1",
+        "alertType": "negotiation",
+        "riskLabel": "watch",
+        "summary": "单轮让步 22%，高于常规议价幅度",
+        "suggestion": "建议买家优先校内面交验货，不接受临时改价或站外转账",
+        "createdAt": "2026-11-22 18:30:00"
+      }
+    ]
   }
 }
 ```
 
-`flags[].code`：`SLOW_SELLER`、`ROUND_LIMIT`、`LARGE_CONCESSION`、`PRICE_REBOUND`、`SNAPSHOT_MISMATCH`、`SUPPLY_TIGHT`。
+- 卖家 `responseMinutes` 从最近 20 个会话的买家→卖家消息间隔真实计算；`deals30d` / `disputes30d` 来自订单表；不再返回占位值。
+- `flags[].code`：`ROUND_LIMIT`、`COMPLIANCE_BLOCK`、`CONCESSION_ABNORMAL`、`SNAPSHOT_MISMATCH`。
+- `dispute.risk`：`low` / `medium` / `high`，由拦截记录、快照漂移、卖家纠纷、监控风险项综合评分。
 
-该接口只在任务详情轮询（30s）或随 SSE 的 `health.update` 推送，不做全局弹窗。
+### ⑯ 风险观察队列（异步写入）
+
+`GET /api/monitor/alerts?status=open&type=all&limit=50`
+
+- `alertType`：`content`（广场内容）、`listing`（商品挂售）、`negotiation`（议价过程）、`dispute`（订单纠纷）、`chat`（私聊对话）。
+- `riskLabel`：`watch` / `high`；`status`：`open` / `confirmed` / `dismissed`。
+- 每条记录包含 `summary`、`evidence[]`、`suggestion`、`confidence`，由规则信号 + LLM 归因共同生成。
+- 监控完全异步（独立线程池 `monitorExecutor`），只写状态与观察队列，不阻断发布/下单/议价，不发起对话。
+
+### ⑰ 监控人工反馈
+
+`POST /api/monitor/alerts/{alertId}/feedback`
+
+```json
+{ "disposition": "false_positive" }
+```
+
+- `disposition` 取值 `confirmed`（确认风险）/ `false_positive`（判定误报）。
+- 帖子误报会自动摘除 `watch/high` 标签并恢复 `normal`；最近 5 条人工结论会作为监控归因的校准样例。
+- 管理后台 `/admin/risk` 的「风险观察」页签可直接操作。
 
 ---
 

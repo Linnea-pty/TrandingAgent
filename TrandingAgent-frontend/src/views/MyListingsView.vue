@@ -143,7 +143,7 @@ async function toggleOff(id: string, status: ProductStatus) {
                 <router-link :to="`/product/${p.id}`" class="line-clamp-1 font-serif text-[14px] font-semibold transition hover:text-azure">
                   {{ p.title }}
                 </router-link>
-                <span class="ml-auto shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px]" :class="statusMeta[p.status].cls">
+                <span class="ml-auto inline-block shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[9.5px]" :class="statusMeta[p.status].cls">
                   {{ statusMeta[p.status].text }}
                 </span>
               </div>

@@ -30,6 +30,8 @@ const keyword = ref('')
 const menuOpen = ref(false)
 
 const notices = computed(() => state.notices)
+/** 公告跑马灯滚动一轮的时长（秒），后台可配置 */
+const noticeInterval = computed(() => Math.max(5, state.contentSettings?.noticeInterval ?? 36))
 
 function submitSearch() {
   router.push({ path: '/market', query: keyword.value ? { q: keyword.value } : {} })
@@ -64,7 +66,10 @@ async function logout() {
           校园公告
         </span>
         <div class="ticker-mask relative flex-1 overflow-hidden">
-          <div class="flex w-max animate-marquee gap-10 whitespace-nowrap py-0.5 text-[11px] text-haze/85">
+          <div
+            class="flex w-max animate-marquee gap-10 whitespace-nowrap py-0.5 text-[11px] text-haze/85"
+            :style="{ animationDuration: `${noticeInterval}s` }"
+          >
             <span v-for="(n, i) in [...notices, ...notices]" :key="`${n.id}-${i}`">
               {{ n.text }}
             </span>

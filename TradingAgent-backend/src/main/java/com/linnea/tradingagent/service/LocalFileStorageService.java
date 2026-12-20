@@ -12,6 +12,8 @@ import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import javax.imageio.IIOImage;
@@ -30,6 +32,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.linnea.tradingagent.common.BizException;
 import com.linnea.tradingagent.config.AppProperties;
 import com.linnea.tradingagent.dto.StoredImage;
+import com.linnea.tradingagent.dto.StoredVideo;
 
 @Service
 public class LocalFileStorageService implements FileStorageService {
@@ -38,9 +41,12 @@ public class LocalFileStorageService implements FileStorageService {
     private static final DateTimeFormatter DATE_DIR = DateTimeFormatter.ofPattern("yyyy/MM");
     private static final long MAX_PIXELS = 40_000_000L;
 
+    private static final List<String> VIDEO_EXTENSIONS = List.of("mp4", "webm", "mov", "m4v");
+
     private final Path root;
     private final String publicPrefix;
     private final long maxBytes;
+    private final long videoMaxBytes;
     private final int maxDimension;
 
     public LocalFileStorageService(AppProperties properties) {
@@ -48,6 +54,7 @@ public class LocalFileStorageService implements FileStorageService {
         this.root = Paths.get(storage.getRoot()).toAbsolutePath().normalize();
         this.publicPrefix = trimTrailingSlash(storage.getPublicPrefix());
         this.maxBytes = Math.max(1, storage.getMaxSizeMb()) * 1024L * 1024L;
+        this.videoMaxBytes = Math.max(1, storage.getVideoMaxSizeMb()) * 1024L * 1024L;
         this.maxDimension = Math.max(320, storage.getMaxDimension());
         try {
             Files.createDirectories(root);
@@ -92,6 +99,45 @@ public class LocalFileStorageService implements FileStorageService {
     }
 
     @Override
+    public StoredVideo storeVideo(MultipartFile file, String scene) {
+        if (file == null || file.isEmpty()) {
+            throw BizException.badRequest("请选择要上传的视频");
+        }
+        if (file.getSize() > videoMaxBytes) {
+            throw BizException.badRequest("视频不能超过 " + (videoMaxBytes / 1024 / 1024) + "MB");
+        }
+        String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        int dot = original.lastIndexOf('.');
+        String ext = dot >= 0 ? original.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
+        if (!VIDEO_EXTENSIONS.contains(ext)) {
+            throw BizException.badRequest("仅支持 MP4、WebM、MOV 视频格式");
+        }
+        String contentType = file.getContentType();
+        if (contentType != null && !contentType.isBlank()
+                && !contentType.startsWith("video/") && !contentType.equals("application/octet-stream")) {
+            throw BizException.badRequest("视频文件类型不正确");
+        }
+        String dateDir = LocalDate.now().format(DATE_DIR);
+        String fileName = UUID.randomUUID().toString().replace("-", "");
+        String objectKey = scene + "/video/" + dateDir + "/" + fileName + "." + ext;
+        Path target = resolve(objectKey);
+        try {
+            Files.createDirectories(target.getParent());
+            try (InputStream input = file.getInputStream()) {
+                Files.copy(input, target);
+            }
+            if (Files.size(target) == 0) {
+                Files.deleteIfExists(target);
+                throw BizException.badRequest("视频文件为空");
+            }
+            log.info("视频已保存: {} ({} bytes)", objectKey, file.getSize());
+            return new StoredVideo(urlFor(objectKey), objectKey, contentType, file.getSize());
+        } catch (IOException ex) {
+            throw new IllegalStateException("视频保存失败", ex);
+        }
+    }
+
+    @Override
     public void delete(String objectKey) {
         if (objectKey == null || objectKey.isBlank()) {
             return;
@@ -128,7 +174,7 @@ public class LocalFileStorageService implements FileStorageService {
     private Path resolve(String objectKey) {
         Path target = root.resolve(objectKey).normalize();
         if (!target.startsWith(root)) {
-            throw BizException.badRequest("非法的图片路径");
+            throw BizException.badRequest("非法的文件路径");
         }
         return target;
     }

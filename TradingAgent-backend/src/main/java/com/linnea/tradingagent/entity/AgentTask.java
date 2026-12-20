@@ -13,6 +13,7 @@ import com.linnea.tradingagent.dto.HealthItem;
 import com.linnea.tradingagent.dto.PickupStep;
 import com.linnea.tradingagent.dto.Requirement;
 import com.linnea.tradingagent.dto.TaskEvent;
+import com.linnea.tradingagent.dto.WantedDraft;
 
 import lombok.Data;
 
@@ -48,6 +49,9 @@ public class AgentTask {
     private Integer savings;
     private Integer progress;
     private Integer suggestedPrice;
+    private Boolean suggestWanted;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private WantedDraft wantedDraft;
     @TableField(exist = false)
     private List<AgentLane> lanes;
 }

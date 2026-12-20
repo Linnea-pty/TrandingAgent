@@ -133,7 +133,7 @@ async function closeWanted(id: string) {
               <td class="table-cell font-mono text-[11.5px]">¥{{ money(p.price) }}</td>
               <td class="table-cell text-[11.5px]">{{ p.category }} · {{ p.condition }}</td>
               <td class="table-cell">
-                <span class="rounded-full px-2 py-0.5 font-mono text-[9.5px]" :class="statusCls[p.status]">
+                <span class="inline-block whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[9.5px]" :class="statusCls[p.status]">
                   {{ statusText[p.status] }}
                 </span>
               </td>
@@ -192,7 +192,7 @@ async function closeWanted(id: string) {
               <td class="table-cell font-mono text-[11.5px]">{{ w.replies }}</td>
               <td class="table-cell">
                 <span
-                  class="rounded-full px-2 py-0.5 font-mono text-[9.5px]"
+                  class="inline-block whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[9.5px]"
                   :class="w.status === '招募中' ? 'bg-teal/10 text-teal' : 'bg-ink/[0.06] text-ink3'"
                 >
                   {{ w.status }}

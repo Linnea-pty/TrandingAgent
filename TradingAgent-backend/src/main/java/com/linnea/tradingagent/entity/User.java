@@ -34,6 +34,8 @@ public class User {
     private Integer sold;
     private BigDecimal rating;
     private Boolean banned;
+    /** 账号角色：admin / buyer / seller / user */
+    private String role;
     @JsonIgnore
     private LocalDateTime createdAt;
 }

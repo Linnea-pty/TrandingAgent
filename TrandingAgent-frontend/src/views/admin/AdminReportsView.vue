@@ -78,9 +78,9 @@ async function removeReview(id: string) {
         class="rounded-2xl border border-ink/10 bg-[#F7FBFF] p-4"
       >
         <div class="flex items-center gap-2">
-          <span class="rounded-full bg-ink/[0.06] px-2 py-0.5 font-mono text-[9px] text-ink2">{{ r.type }}</span>
+          <span class="inline-block whitespace-nowrap rounded-full bg-ink/[0.06] px-2 py-0.5 font-mono text-[9px] text-ink2">{{ r.type }}</span>
           <span
-            class="rounded-full px-2 py-0.5 font-mono text-[9px]"
+            class="inline-block whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[9px]"
             :class="r.status === '待处理' ? 'bg-azure/10 text-azure' : r.status === '已处理' ? 'bg-teal/10 text-teal' : 'bg-ink/[0.06] text-ink3'"
           >
             {{ r.status }}

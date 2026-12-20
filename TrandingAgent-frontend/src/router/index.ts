@@ -174,6 +174,12 @@ const router = createRouter({
           meta: { title: '交易监控 · 谦价后台' },
         },
         {
+          path: 'risk',
+          name: 'admin-risk',
+          component: () => import('@/views/admin/AdminRiskView.vue'),
+          meta: { title: '审核与风控 · 谦价后台' },
+        },
+        {
           path: 'reports',
           name: 'admin-reports',
           component: () => import('@/views/admin/AdminReportsView.vue'),

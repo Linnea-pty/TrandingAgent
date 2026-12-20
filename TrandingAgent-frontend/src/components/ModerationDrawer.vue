@@ -34,7 +34,7 @@ const items = computed(() => props.findings)
             <div class="min-w-0 flex-1">
               <h2 class="font-display text-[15px] font-semibold">{{ title }}</h2>
               <p class="mt-0.5 font-mono text-[9px] uppercase tracking-[0.16em] text-ink3">
-                同步函数 · 不参与议价 · 不主动发起
+                规则守底线 · LLM 语义裁决 · 证据可追溯
               </p>
             </div>
             <button class="rounded-md p-1 text-ink3 transition hover:bg-white hover:text-ink" aria-label="关闭审核台" @click="$emit('close')">
@@ -57,9 +57,22 @@ const items = computed(() => props.findings)
                   </div>
                   <p class="mt-2 text-[11.5px] font-medium text-ink">{{ f.target }}</p>
                   <p class="mt-1 text-[11px] leading-relaxed text-ink2">{{ f.message }}</p>
+                  <p
+                    v-if="f.evidence"
+                    class="mt-1.5 rounded-md bg-ink/[0.04] px-2 py-1 font-mono text-[10px] leading-relaxed text-ink2"
+                  >
+                    证据：「{{ f.evidence }}」
+                  </p>
                   <p v-if="f.fix" class="mt-1.5 rounded-md bg-azure/[0.05] px-2 py-1 text-[10.5px] leading-relaxed text-azure">
                     建议：{{ f.fix }}
                   </p>
+                  <div class="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[9px] text-ink3">
+                    <span v-if="f.source">{{ f.source === 'llm' ? 'LLM 语义判断' : '规则引擎' }}</span>
+                    <span v-if="f.confidence != null">置信度 {{ Math.round(f.confidence * 100) }}%</span>
+                    <span v-if="f.feedback">
+                      {{ f.feedback === 'false_positive' ? '人工：误报' : '人工：确认违规' }}
+                    </span>
+                  </div>
                 </li>
               </ul>
               <p v-else class="mt-2 rounded-xl border border-dashed border-azure/20 px-3 py-6 text-center text-[11px] text-ink3">

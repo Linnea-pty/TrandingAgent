@@ -53,7 +53,7 @@ public class BootstrapController {
         data.put("me", userService.me(userId));
         data.put("users", userService.list(null));
         data.put("products", productService.list(null, null, null, null, null, null,
-                null, null, "latest", "all", 1, 200).getItems());
+                null, null, "latest", "all", 1, 500).getItems());
         data.put("orders", orderService.list(userId, null));
         data.put("wanted", communityService.wantedList());
         data.put("posts", communityService.postList());
@@ -62,6 +62,7 @@ public class BootstrapController {
         data.put("reports", communityService.reportList());
         data.put("banners", communityService.bannerList());
         data.put("notices", communityService.noticeList());
+        data.put("contentSettings", communityService.contentSettings());
         data.put("favorites", productService.favoriteIds(userId));
         data.put("favoriteProducts", productService.favorites(userId));
         data.put("stats", adminService.stats());

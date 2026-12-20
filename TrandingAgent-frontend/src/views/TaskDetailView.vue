@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -19,20 +19,44 @@ import Avatar from '@/components/Avatar.vue'
 import ModerationDrawer from '@/components/ModerationDrawer.vue'
 import RenegotiateDialog from '@/components/RenegotiateDialog.vue'
 
+import { api } from '@/api'
+import type { TaskHealth } from '@/types'
 import { money, timeAgo, useMarketStore } from '@/stores/market'
-import { statusMeta, useAgentStore, verdictMeta } from '@/stores/agent'
+import { statusMeta, useAgentStore, verdictMeta, wantedPrefillQuery } from '@/stores/agent'
 const market = useMarketStore()
 const { userById } = market
 const agent = useAgentStore()
-const { bestLane, confirmTask, ensureAgentLoop, laneProduct, taskById } = agent
+const { bestLane, confirmTask, decideWanted, ensureAgentLoop, laneProduct, taskById } = agent
 
 const route = useRoute()
 const router = useRouter()
 const task = computed(() => taskById(String(route.params.id)))
-const meta = computed(() => (task.value ? statusMeta[task.value.status] : undefined))
+const meta = computed(() => {
+  if (!task.value) return undefined
+  if (task.value.status === 'failed' && task.value.suggestWanted) {
+    return { label: '暂无货源', tone: 'cyan' as const, hint: '在售商品中没有匹配，建议发布求购' }
+  }
+  return statusMeta[task.value.status]
+})
 const lane = computed(() => (task.value ? bestLane(task.value) : undefined))
 const drawer = ref(false)
 const renegotiate = ref(false)
+const displayItem = computed(() => {
+  if (!task.value) return ''
+  const itemNeed = task.value.needs.find((n) => n.key === 'item')?.value ?? ''
+  const clean = itemNeed.replace(/（[^）]*）/g, '').trim()
+  return !clean || clean === '闲置物品' ? `「${task.value.rawInput}」` : `「${clean}」`
+})
+
+async function dismissWanted() {
+  if (!task.value) return
+  try {
+    await decideWanted(task.value.id, false)
+    market.toast('已暂不发布求购建议')
+  } catch (error) {
+    market.toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
+}
 
 const laneStatusText: Record<string, string> = {
   queued: '排队',
@@ -66,7 +90,24 @@ async function confirmDeal() {
   }
 }
 
-onMounted(ensureAgentLoop)
+/* 监控 Agent 实时画像：卖家响应/成交/纠纷与快照漂移，不打断主流程 */
+const health = ref<TaskHealth | null>(null)
+let healthTimer: number | undefined
+async function refreshHealth() {
+  const id = task.value?.id
+  if (!id) return
+  try {
+    health.value = await api.taskHealth(id)
+  } catch {
+    /* 监控画像失败不影响议价主流程 */
+  }
+}
+watch(() => task.value?.id, refreshHealth, { immediate: true })
+onMounted(() => {
+  ensureAgentLoop()
+  healthTimer = window.setInterval(refreshHealth, 30000)
+})
+onBeforeUnmount(() => window.clearInterval(healthTimer))
 </script>
 
 <template>
@@ -148,6 +189,29 @@ onMounted(ensureAgentLoop)
 
     <div class="wrap grid gap-5 py-6 lg:grid-cols-[1fr_320px]">
       <div class="min-w-0 space-y-5">
+        <!-- 未找到商品：建议发布求购 -->
+        <section v-if="task.suggestWanted" class="hud-panel border-cyan/40 bg-cyan/[0.04] p-5">
+          <div class="flex items-start gap-3">
+            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-cyan/15 text-cyan">
+              <Sparkles :size="17" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <h2 class="font-display text-[15px] font-semibold text-ink">小谦没找到这件商品</h2>
+              <p class="mt-1.5 text-[12px] leading-relaxed text-ink2">
+                在售商品里暂时没有匹配 {{ displayItem }} 的货源，暂时没法展开议价。
+                小谦已起草好一条求购信息，确认后发布，让有货的同学主动来找你。
+              </p>
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <router-link :to="{ path: '/wanted/new', query: wantedPrefillQuery(task) }" class="btn btn-sm btn-primary">
+                  发布求购
+                </router-link>
+                <button class="btn btn-sm btn-ghost" @click="dismissWanted">暂不发布</button>
+              </div>
+              <p class="mt-2 font-mono text-[9px] text-ink3">求购是否发布由你决定，小谦不会自动代发</p>
+            </div>
+          </div>
+        </section>
+
         <!-- 需求清单 -->
         <section class="hud-panel p-5">
           <div class="flex items-center justify-between">
@@ -186,7 +250,17 @@ onMounted(ensureAgentLoop)
             </span>
           </div>
 
-          <div v-if="!task.lanes.length" class="mt-4 flex items-center gap-2 rounded-xl border border-dashed border-azure/25 px-4 py-6 text-[11.5px] text-ink3">
+          <div v-if="!task.lanes.length && task.suggestWanted" class="mt-4 flex items-center gap-2 rounded-xl border border-dashed border-cyan/30 px-4 py-6 text-[11.5px] text-ink3">
+            <CircleDashed :size="16" class="text-cyan" />
+            在售商品中没有匹配货源，未生成议价路线，可发布求购等待有货的同学回应。
+          </div>
+
+          <div v-else-if="!task.lanes.length && task.status === 'failed'" class="mt-4 flex items-center gap-2 rounded-xl border border-dashed border-azure/25 px-4 py-6 text-[11.5px] text-ink3">
+            <CircleDashed :size="16" class="text-ink3" />
+            本次候选不足，未生成议价路线，可调整要求后重新议价。
+          </div>
+
+          <div v-else-if="!task.lanes.length" class="mt-4 flex items-center gap-2 rounded-xl border border-dashed border-azure/25 px-4 py-6 text-[11.5px] text-ink3">
             <CircleDashed :size="16" class="animate-spin text-azure" />
             正在召回候选，审核 Agent 核对违规与图文一致性后会开出 3 路议价。
           </div>
@@ -307,6 +381,52 @@ onMounted(ensureAgentLoop)
             </li>
           </ul>
           <p v-else class="mt-2 text-[10.5px] text-ink3">监控 Agent 异步运行，暂无异常。</p>
+
+          <div v-if="health" class="mt-3 space-y-2 border-t border-dashed border-ink/15 pt-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-[9px] uppercase tracking-[0.16em] text-ink3">纠纷风险</span>
+              <span
+                class="rounded-full px-2 py-0.5 font-mono text-[9px]"
+                :class="
+                  health.dispute.risk === 'high'
+                    ? 'bg-azure/15 text-azure'
+                    : health.dispute.risk === 'medium'
+                      ? 'bg-cyan/15 text-ink2'
+                      : 'bg-teal/10 text-teal'
+                "
+              >
+                {{ health.dispute.risk === 'high' ? '高' : health.dispute.risk === 'medium' ? '中' : '低' }}
+              </span>
+            </div>
+            <ul v-if="health.dispute.reasons.length" class="space-y-1">
+              <li v-for="r in health.dispute.reasons" :key="r" class="text-[10px] leading-relaxed text-ink2">
+                · {{ r }}
+              </li>
+            </ul>
+            <div
+              v-for="s in health.sellers"
+              :key="s.sellerId"
+              class="rounded-lg bg-ink/[0.03] px-2 py-1.5 font-mono text-[9.5px] leading-relaxed text-ink3"
+            >
+              卖家 {{ userById(s.sellerId)?.name ?? s.sellerId }} · 响应
+              {{ s.responseMeasured ? `${s.responseMinutes} 分钟` : '暂无样本' }} · 30 天成交 {{ s.deals30d }}
+              <template v-if="(s.disputes30d ?? 0) > 0"> · 纠纷 {{ s.disputes30d }}</template>
+              <span v-if="s.warningReason" class="block text-cyan">{{ s.warningReason }}</span>
+            </div>
+            <ul v-if="health.alerts?.length" class="space-y-1">
+              <li
+                v-for="a in health.alerts"
+                :key="a.id"
+                class="rounded-lg border border-cyan/25 bg-cyan/[0.05] px-2 py-1.5 text-[10px] leading-relaxed text-ink2"
+              >
+                <span class="font-mono text-[9px] text-ink3">
+                  {{ a.riskLabel === 'high' ? '监控 · 高风险' : '监控 · 关注' }}
+                </span>
+                {{ a.summary }}
+                <span v-if="a.suggestion" class="mt-0.5 block text-azure">建议：{{ a.suggestion }}</span>
+              </li>
+            </ul>
+          </div>
         </section>
 
         <section class="hud-panel p-4">

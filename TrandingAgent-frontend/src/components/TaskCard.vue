@@ -5,7 +5,7 @@ import type { AgentTask } from '@/types'
 import Avatar from '@/components/Avatar.vue'
 
 import { money, timeAgo, useMarketStore } from '@/stores/market'
-import { statusMeta, useAgentStore } from '@/stores/agent'
+import { statusMeta, useAgentStore, wantedPrefillQuery } from '@/stores/agent'
 const market = useMarketStore()
 const { userById } = market
 const agent = useAgentStore()
@@ -14,7 +14,21 @@ const { bestLane, laneProduct } = agent
 const props = defineProps<{ task: AgentTask }>()
 const emit = defineEmits<{ (e: 'confirm', id: string): void; (e: 'renegotiate', id: string): void }>()
 
-const meta = computed(() => statusMeta[props.task.status])
+const meta = computed(() => {
+  if (props.task.status === 'failed' && props.task.suggestWanted) {
+    return { label: '暂无货源', tone: 'cyan' as const, hint: '在售商品中没有匹配，建议发布求购' }
+  }
+  return statusMeta[props.task.status]
+})
+
+async function dismissWanted() {
+  try {
+    await agent.decideWanted(props.task.id, false)
+    market.toast('已暂不发布求购建议')
+  } catch (error) {
+    market.toast(error instanceof Error ? error.message : '操作失败，请稍后重试', 'warn')
+  }
+}
 const lane = computed(() => bestLane(props.task))
 const product = computed(() => (lane.value ? laneProduct(lane.value) : undefined))
 const seller = computed(() => (lane.value ? userById(lane.value.sellerId) : undefined))
@@ -98,6 +112,18 @@ const live = computed(() => props.task.status === 'negotiating' || props.task.st
 
     <div v-if="task.status === 'clarifying'" class="mt-4 rounded-lg border border-cyan/25 bg-cyan/[0.06] px-3 py-2 text-[10.5px] text-cyan">
       还有 {{ task.questions.filter((q) => !q.answer).length }} 个问题需要你确认
+    </div>
+
+    <div v-if="task.suggestWanted" class="mt-4 rounded-xl border border-cyan/30 bg-cyan/[0.06] p-3">
+      <p class="text-[11px] leading-relaxed text-ink2">
+        小谦在在售商品里没找到这件东西，建议发布求购，让有货的同学来找你。
+      </p>
+      <div class="mt-2.5 flex items-center gap-2">
+        <router-link :to="{ path: '/wanted/new', query: wantedPrefillQuery(task) }" class="btn btn-sm btn-primary">
+          发布求购
+        </router-link>
+        <button class="btn btn-sm btn-ghost" @click="dismissWanted">暂不发布</button>
+      </div>
     </div>
 
     <div class="mt-auto flex items-center gap-2 pt-5">

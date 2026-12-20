@@ -12,11 +12,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linnea.tradingagent.config.AppProperties;
+import com.linnea.tradingagent.dto.AiModerationResult;
 import com.linnea.tradingagent.dto.AiParsedRequirement;
+import com.linnea.tradingagent.dto.AiRiskAssessment;
 import com.linnea.tradingagent.dto.ClarifyQuestion;
 import com.linnea.tradingagent.dto.Requirement;
+import com.linnea.tradingagent.dto.WantedDraft;
 import com.linnea.tradingagent.entity.Product;
 
 import dev.langchain4j.model.chat.ChatModel;
@@ -80,7 +84,8 @@ public class AiService {
     }
 
     private final AppProperties properties;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private final ChatModel chatModel;
 
     public AiService(AppProperties properties) {
@@ -106,6 +111,20 @@ public class AiService {
         return chatModel != null;
     }
 
+    /** 画像 Agent 推理循环：由模型输出下一步动作 JSON，解析与校验由 ProfileAgentService 负责 */
+    public String profileAgentChat(String prompt) {
+        if (chatModel == null) {
+            return null;
+        }
+        try {
+            String answer = chatModel.chat(prompt);
+            return answer == null || answer.isBlank() ? null : answer.trim();
+        } catch (Exception ex) {
+            log.warn("LLM 画像推理失败：{}", ex.getMessage());
+            return null;
+        }
+    }
+
     public AiParsedRequirement parseRequirement(String rawInput, List<Product> catalog) {
         if (chatModel != null) {
             try {
@@ -119,6 +138,249 @@ public class AiService {
             }
         }
         return ruleParse(rawInput);
+    }
+
+    private static final List<String> WANTED_CATEGORIES = List.of("数码", "书籍", "生活", "运动", "乐器", "美妆", "户外", "服饰");
+    private static final List<String> WANTED_DEADLINES = List.of("三天内", "一周内", "两周内", "不着急");
+
+    /** 在售商品找不到时，由 Agent 起草一条求购信息（优先大模型，失败降级为规则模板） */
+    public WantedDraft draftWanted(String rawInput, String itemName, int budget, String category,
+                                   String deadline, List<Requirement> needs) {
+        WantedDraft draft = null;
+        if (chatModel != null) {
+            try {
+                draft = draftWantedWithModel(rawInput, itemName, budget, category, deadline, needs);
+            } catch (Exception ex) {
+                log.warn("LLM 求购草稿生成失败，降级为规则模板：{}", ex.getMessage());
+            }
+        }
+        if (draft == null) {
+            draft = new WantedDraft();
+        }
+        normalizeWantedDraft(draft, rawInput, itemName, budget, category, deadline, needs);
+        return draft;
+    }
+
+    private WantedDraft draftWantedWithModel(String rawInput, String itemName, int budget, String category,
+                                             String deadline, List<Requirement> needs) throws Exception {
+        StringBuilder needText = new StringBuilder();
+        if (needs != null) {
+            for (Requirement need : needs) {
+                if (needText.length() > 0) {
+                    needText.append("；");
+                }
+                needText.append(need.getLabel()).append("：").append(need.getValue());
+            }
+        }
+        String prompt = "你是校园二手平台「谦价」的求购信息起草助手。小谦在在售商品里没有找到用户想买的东西，"
+                + "需要根据用户需求起草一条求购信息，供用户确认后发布。\n"
+                + "用户原话：" + rawInput + "\n"
+                + "识别到的物品：" + itemName + "\n"
+                + "预算：" + budget + " 元\n"
+                + "期望期限：" + deadline + "\n"
+                + "品类：" + category + "\n"
+                + "需求要点：" + needText + "\n"
+                + "请只输出 JSON，不要输出 markdown 代码块，结构："
+                + "{\"title\":\"简洁标题\",\"budget\":整数,\"desc\":\"求购描述\","
+                + "\"category\":\"数码|书籍|生活|运动|乐器|美妆|户外|服饰\","
+                + "\"deadline\":\"三天内|一周内|两周内|不着急\"}\n"
+                + "要求：title 不超过 30 字，要包含物品名称；desc 80-160 字，说明想收的物品、可接受的成色/型号、"
+                + "预算与校内面交偏好，语气自然；不要出现微信、转账等站外交易词；"
+                + "category 与 deadline 必须从给定选项中选一个。";
+        String answer = chatModel.chat(prompt);
+        if (answer == null || answer.isBlank()) {
+            return null;
+        }
+        return objectMapper.readValue(stripFences(answer), WantedDraft.class);
+    }
+
+    private void normalizeWantedDraft(WantedDraft draft, String rawInput, String itemName, int budget,
+                                      String category, String deadline, List<Requirement> needs) {
+        String item = itemName == null ? "" : itemName.trim();
+        if (item.isBlank() || "闲置物品".equals(item)) {
+            item = firstClause(rawInput);
+        }
+        String title = draft.getTitle() == null ? "" : draft.getTitle().trim();
+        if (title.isBlank()) {
+            title = "求购 " + item;
+        }
+        draft.setTitle(title.length() > 30 ? title.substring(0, 30) : title);
+
+        if (draft.getBudget() == null || draft.getBudget() <= 0) {
+            draft.setBudget(Math.max(1, budget));
+        }
+
+        String desc = draft.getDesc() == null ? "" : draft.getDesc().trim();
+        if (desc.isBlank()) {
+            StringBuilder text = new StringBuilder("最近想收「").append(item).append("」，但在售商品里暂时没有找到合适的货源，")
+                    .append("希望通过求购遇到有货的同学。预算 ").append(budget).append(" 元左右");
+            if (needs != null) {
+                for (Requirement need : needs) {
+                    if (List.of("condition", "item", "time").contains(need.getKey())
+                            && need.getValue() != null && !need.getValue().isBlank()
+                            && !need.getValue().contains(item)) {
+                        text.append("，").append(need.getLabel()).append("：").append(need.getValue());
+                    }
+                }
+            }
+            text.append("。优先校内面交，可以当面验货。");
+            desc = text.toString();
+        }
+        draft.setDesc(desc.length() > 300 ? desc.substring(0, 300) : desc);
+
+        String cat = draft.getCategory() == null ? "" : draft.getCategory().trim();
+        if (!WANTED_CATEGORIES.contains(cat)) {
+            cat = WANTED_CATEGORIES.contains(category) ? category : "数码";
+        }
+        draft.setCategory(cat);
+
+        String dl = draft.getDeadline() == null ? "" : draft.getDeadline().trim();
+        if (!WANTED_DEADLINES.contains(dl)) {
+            String taskDeadline = deadline == null ? "" : deadline;
+            if (taskDeadline.contains("今天") || taskDeadline.contains("明天")) {
+                dl = "三天内";
+            } else if (taskDeadline.contains("月底")) {
+                dl = "两周内";
+            } else if (taskDeadline.contains("不着急") || taskDeadline.contains("待定")) {
+                dl = "不着急";
+            } else {
+                dl = "一周内";
+            }
+        }
+        draft.setDeadline(dl);
+    }
+
+    private String firstClause(String rawInput) {
+        String text = rawInput == null ? "" : rawInput.trim();
+        int cut = text.length();
+        for (char mark : new char[]{'，', ',', '。', '；', ';'}) {
+            int index = text.indexOf(mark);
+            if (index > 0 && index < cut) {
+                cut = index;
+            }
+        }
+        String clause = text.substring(0, cut).trim();
+        return clause.length() > 20 ? clause.substring(0, 20) : clause;
+    }
+
+    /** 审核 Agent 语义层：理解变体、上下文与交易意图，返回带证据和置信度的结构化结论 */
+    public AiModerationResult moderate(String scene, String text, Map<String, String> context,
+                                       List<String> feedbackExamples) {
+        if (chatModel == null) {
+            return null;
+        }
+        try {
+            StringBuilder prompt = new StringBuilder();
+            prompt.append("你是校园二手平台「谦价」的审核 Agent，负责在动作发生前做语义合规裁决。\n");
+            prompt.append("场景：").append(sceneLabel(scene)).append("\n");
+            prompt.append("待审文本：").append(text == null ? "" : text).append("\n");
+            if (context != null && !context.isEmpty()) {
+                for (Map.Entry<String, String> entry : context.entrySet()) {
+                    if (entry.getValue() != null && !entry.getValue().isBlank()) {
+                        prompt.append("上下文 - ").append(entry.getKey()).append("：")
+                                .append(entry.getValue()).append("\n");
+                    }
+                }
+            }
+            appendFeedbackExamples(prompt, feedbackExamples);
+            prompt.append("语义判断任务：\n")
+                    .append("1. 识别规避变体的违禁品类（谐音、拆字、拼音缩写、emoji、空格插入），如代考/代写/证件出借/电动车电池/烟酒/处方药；\n")
+                    .append("2. 识别站外交易或私下转账引导的变体（如 emoji+微、加我、VX、二维码、先转定金）；\n")
+                    .append("3. 识别绝对化用语、与上下文/成色不一致的描述、隐私信息；\n")
+                    .append("4. 聊天场景结合前文判断真实交易意图，单句询问不等于违规，不要误杀正常沟通；\n")
+                    .append("5. 每条结论必须引用原文中的连续片段作为 evidence，原文没有依据就不要报。\n")
+                    .append("请只输出 JSON，不要输出 markdown 代码块，结构：")
+                    .append("{\"verdict\":\"block|suggest|pass\",\"summary\":\"一句话概述\",\"findings\":[")
+                    .append("{\"verdict\":\"block|suggest\",\"rule\":\"R-401 语义变体\",\"message\":\"判定理由\",")
+                    .append("\"fix\":\"可执行的改写建议\",\"evidence\":\"原文连续片段\",\"confidence\":0.85}]}\n")
+                    .append("要求：findings 最多 3 条；风险明确才给 block，把握不足给 suggest；")
+                    .append("rule 从 R-401 违禁变体 / R-402 站外引流变体 / R-403 交易风险 / R-202 一致性 / ")
+                    .append("R-201 绝对化 / R-203 隐私信息 中选择。");
+            String answer = chatModel.chat(prompt.toString());
+            if (answer == null || answer.isBlank()) {
+                return null;
+            }
+            return objectMapper.readValue(stripFences(answer), AiModerationResult.class);
+        } catch (Exception ex) {
+            log.warn("LLM 语义审核失败，降级为规则引擎：{}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /** 监控 Agent 的归因层：综合规则信号与行为事实，输出风险标签、证据与建议 */
+    public AiRiskAssessment assessRisk(String kind, String title, String content, List<String> signals,
+                                       List<String> feedbackExamples) {
+        if (chatModel == null) {
+            return null;
+        }
+        try {
+            StringBuilder prompt = new StringBuilder();
+            prompt.append("你是校园二手平台「谦价」的监控 Agent，只做异步观察与风险归因，不发起对话、不阻断行为。\n");
+            prompt.append("观察类型：").append(kindLabel(kind)).append("\n");
+            prompt.append("对象：").append(title == null ? "" : title).append("\n");
+            prompt.append("事实与内容：").append(content == null ? "" : content).append("\n");
+            prompt.append("规则/指标信号：\n");
+            if (signals == null || signals.isEmpty()) {
+                prompt.append("- 无（未命中固定阈值）\n");
+            } else {
+                for (String signal : signals) {
+                    prompt.append("- ").append(signal).append("\n");
+                }
+            }
+            appendFeedbackExamples(prompt, feedbackExamples);
+            prompt.append("请综合判断是否存在需要人工复核的风险，并给出归因。只输出 JSON，不要输出 markdown 代码块，结构：")
+                    .append("{\"riskLabel\":\"normal|watch|high\",\"summary\":\"一句话结论\",")
+                    .append("\"evidence\":[\"引用给定事实或原文片段\"],\"suggestion\":\"给运营或买家的建议，不超过40字\",")
+                    .append("\"confidence\":0.8}\n")
+                    .append("要求：没有风险就填 normal，不要为了报而报；证据必须来自给定事实或原文；")
+                    .append("只有出现明确异常模式或多项信号叠加时才给 high。");
+            String answer = chatModel.chat(prompt.toString());
+            if (answer == null || answer.isBlank()) {
+                return null;
+            }
+            return objectMapper.readValue(stripFences(answer), AiRiskAssessment.class);
+        } catch (Exception ex) {
+            log.warn("LLM 风险归因失败，降级为规则观察：{}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private void appendFeedbackExamples(StringBuilder prompt, List<String> feedbackExamples) {
+        if (feedbackExamples == null || feedbackExamples.isEmpty()) {
+            return;
+        }
+        prompt.append("历史人工复核记录（请据此校准，避免重复误报或漏报）：\n");
+        for (String example : feedbackExamples) {
+            if (example != null && !example.isBlank()) {
+                prompt.append("- ").append(example).append("\n");
+            }
+        }
+    }
+
+    private String sceneLabel(String scene) {
+        if (scene == null) {
+            return "内容发布";
+        }
+        return switch (scene) {
+            case "publish" -> "发布商品";
+            case "post" -> "广场帖子";
+            case "chat" -> "私聊消息";
+            default -> scene;
+        };
+    }
+
+    private String kindLabel(String kind) {
+        if (kind == null) {
+            return "内容观察";
+        }
+        return switch (kind) {
+            case "content" -> "广场内容观察";
+            case "listing" -> "商品挂售观察";
+            case "negotiation" -> "议价过程观察";
+            case "dispute" -> "订单与纠纷观察";
+            case "chat" -> "私聊风险观察";
+            default -> kind;
+        };
     }
 
     public String proposeAgentLine(String taskTitle, String productTitle, int price, int target, int budget) {
@@ -252,7 +514,7 @@ public class AiService {
         }
         if (!Pattern.compile("校区|面交|自提|送货|地点").matcher(text).find()) {
             questions.add(new ClarifyQuestion("q-place", "希望在哪个校区面交？",
-                    List.of("东校区", "西校区", "南苑宿舍", "都可以"), null));
+                    List.of("南校区", "北校区", "南苑宿舍", "都可以"), null));
         }
 
         List<Requirement> needs = List.of(

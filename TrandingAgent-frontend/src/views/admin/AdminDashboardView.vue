@@ -176,7 +176,7 @@ const statusCls: Record<string, string> = {
                 </td>
                 <td class="table-cell font-mono">¥{{ money(o.price) }}</td>
                 <td class="table-cell">
-                  <span class="rounded-full px-2 py-0.5 font-mono text-[9.5px]" :class="statusCls[o.status]">{{ o.status }}</span>
+                  <span class="inline-block whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[9.5px]" :class="statusCls[o.status]">{{ o.status }}</span>
                 </td>
                 <td class="table-cell font-mono text-[10px] text-ink3">{{ timeAgo(o.createdAt) }}</td>
               </tr>
@@ -194,7 +194,7 @@ const statusCls: Record<string, string> = {
         <ul class="mt-3 space-y-2.5">
           <li v-for="r in pendingReports" :key="r.id" class="rounded-xl border border-ink/10 bg-haze/60 p-3">
             <div class="flex items-center gap-2">
-              <span class="rounded-full bg-azure/10 px-2 py-0.5 font-mono text-[9px] text-azure">{{ r.type }}</span>
+              <span class="inline-block whitespace-nowrap rounded-full bg-azure/10 px-2 py-0.5 font-mono text-[9px] text-azure">{{ r.type }}</span>
               <span class="font-mono text-[9px] text-ink3">{{ timeAgo(r.createdAt) }}</span>
             </div>
             <p class="mt-1.5 truncate text-[12px] font-medium">{{ r.target }}</p>

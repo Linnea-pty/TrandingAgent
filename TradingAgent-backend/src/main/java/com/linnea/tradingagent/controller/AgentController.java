@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -83,6 +84,13 @@ public class AgentController {
     public ApiResponse<Map<String, Object>> restart(@PathVariable String taskId,
                                                     @RequestBody RestartTaskRequest request) {
         return ApiResponse.ok(Map.of("task", agentService.restart(AuthContext.requireUserId(), taskId, request)));
+    }
+
+    @PostMapping("/tasks/{taskId}/wanted-decision")
+    public ApiResponse<Map<String, Object>> wantedDecision(@PathVariable String taskId,
+                                                           @RequestParam(defaultValue = "false") boolean publish) {
+        return ApiResponse.ok(Map.of("task",
+                agentService.decideWanted(AuthContext.requireUserId(), taskId, publish)));
     }
 
     @GetMapping("/summary")

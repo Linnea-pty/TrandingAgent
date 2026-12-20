@@ -85,10 +85,16 @@ public class ReviewService {
         return review;
     }
 
-    public void delete(String id) {
+    public void delete(String userId, String id) {
         Review review = reviewMapper.selectById(id);
         if (review == null) {
             return;
+        }
+        if (!review.getFromId().equals(userId)) {
+            User user = userId == null ? null : userMapper.selectById(userId);
+            if (user == null || !"admin".equals(user.getRole())) {
+                throw BizException.forbidden("无权删除该评价");
+            }
         }
         reviewMapper.deleteById(id);
         userService.refreshRating(review.getToId());

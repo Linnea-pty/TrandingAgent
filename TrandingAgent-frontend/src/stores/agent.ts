@@ -27,6 +27,36 @@ export const statusMeta: Record<
   failed: { label: '已降级', tone: 'cyan', hint: '未谈成，已给出建议价' },
 }
 
+/** 根据“未找到商品”的任务生成发布求购页的预填参数：优先使用 Agent 起草的求购草稿 */
+export function wantedPrefillQuery(task: AgentTask): Record<string, string> {
+  const draft = task.wantedDraft
+  if (draft?.title) {
+    return {
+      task: task.id,
+      title: (draft.title ?? '').slice(0, 30),
+      budget: String(draft.budget ?? task.budget ?? ''),
+      desc: (draft.desc ?? '').slice(0, 300),
+      category: draft.category ?? task.category,
+      deadline: draft.deadline ?? '一周内',
+    }
+  }
+  const itemNeed = task.needs.find((n) => n.key === 'item')?.value ?? ''
+  const itemName = itemNeed.replace(/（[^）]*）/g, '').trim()
+  const generic = !itemName || itemName === '闲置物品'
+  const title = (generic ? (task.rawInput.split(/[，,。]/)[0] ?? '') : itemName).trim().slice(0, 30)
+  const deadlineMap: Record<string, string> = { 今天内: '三天内', 明天内: '三天内', 月底前: '两周内' }
+  const deadline = task.deadline.includes('周') ? '一周内' : (deadlineMap[task.deadline] ?? '一周内')
+  const desc = `小谦按「${task.rawInput}」检索在售商品，暂未找到匹配货源，希望通过求购找到合适的同学。预算 ¥${task.budget}，${task.deadline}需要。`
+  return {
+    task: task.id,
+    title,
+    budget: String(task.budget ?? ''),
+    desc: desc.slice(0, 300),
+    category: task.category,
+    deadline,
+  }
+}
+
 export const verdictMeta: Record<Verdict, { label: string; cls: string }> = {
   pass: { label: 'PASS', cls: 'border-teal/30 bg-teal/[0.08] text-teal' },
   suggest: { label: 'SUGGEST', cls: 'border-cyan/30 bg-cyan/[0.08] text-cyan' },
@@ -306,6 +336,12 @@ export const useAgentStore = defineStore('agent', () => {
     return result.task
   }
 
+  async function decideWanted(taskId: string, publish: boolean) {
+    const result = await api.decideWanted(taskId, publish)
+    upsertTask(result.task)
+    return result.task
+  }
+
   /* ---------------------------------------------------------------- 审核 Agent（同步预检 + 服务端异步校验） */
 
   const publishCache = reactive<Record<string, ModerationFinding[]>>({})
@@ -372,6 +408,7 @@ export const useAgentStore = defineStore('agent', () => {
     abortTask,
     patchTask,
     restartTask,
+    decideWanted,
     checkPublish,
     checkChat,
   }

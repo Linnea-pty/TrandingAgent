@@ -2,6 +2,8 @@ import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   Banner,
+  BehaviorEventInput,
+  ContentSettings,
   Conversation,
   Notice,
   Order,
@@ -78,11 +80,15 @@ export const useMarketStore = defineStore('market', () => {
     reports: [] as Report[],
     banners: [] as Banner[],
     notices: [] as Notice[],
+    contentSettings: { bannerInterval: 6, noticeInterval: 36 } as ContentSettings,
     favorites: [] as string[],
     stats: {} as Record<string, number>,
+    recommendations: [] as Product[],
   })
 
   const ready = ref(false)
+  const recommendationsReady = ref(false)
+  const impressed = new Set<string>()
   const toasts = ref<ToastItem[]>([])
   let toastSeq = 0
   let bootstrapPromise: Promise<void> | null = null
@@ -101,8 +107,12 @@ export const useMarketStore = defineStore('market', () => {
     state.reports = data.reports
     state.banners = data.banners
     state.notices = data.notices
+    if (data.contentSettings) state.contentSettings = data.contentSettings
     state.favorites = data.favorites
     state.stats = data.stats ?? {}
+    state.recommendations = []
+    recommendationsReady.value = false
+    impressed.clear()
     ready.value = true
   }
 
@@ -174,8 +184,8 @@ export const useMarketStore = defineStore('market', () => {
 
   const me = computed<User>(() => state.users.find((u) => u.id === state.userId) ?? EMPTY_USER)
 
-  /** 运营账号（演示环境用账号标识区分，后台入口仅对该账号展示） */
-  const isAdmin = computed(() => me.value.id === 'u10' || me.value.account === '2026000003')
+  /** 运营/审核员账号：由后端用户角色字段区分，后台入口仅对该角色展示 */
+  const isAdmin = computed(() => me.value.role === 'admin')
 
   const onSale = computed(() => state.products.filter((p) => p.status === 'on'))
 
@@ -367,10 +377,14 @@ export const useMarketStore = defineStore('market', () => {
 
   /* ---------------------------------------------------------------- 广场 / 举报 */
 
-  async function addPost(input: { title: string; body: string; topic: string }) {
+  async function addPost(input: { title: string; body: string; topic: string; media?: Post['media'] }) {
     const post = await api.createPost(input)
     state.posts = [post, ...state.posts]
-    toast('已发布到广场')
+    if (post.monitorStatus === 'watch') {
+      toast(`已发布，监控 Agent 标记：${post.monitorNote ?? '需持续关注'}`, 'warn')
+    } else {
+      toast('已发布到广场')
+    }
     return post
   }
 
@@ -393,6 +407,51 @@ export const useMarketStore = defineStore('market', () => {
     toast(status === '已处理' ? '举报已处理，违规内容已下架' : '举报已驳回', status === '已处理' ? 'ok' : 'warn')
     await refreshStats()
     return report
+  }
+
+  /* ---------------------------------------------------------------- 画像推荐 / 行为埋点 */
+
+  async function loadRecommendations(force = false) {
+    if (recommendationsReady.value && !force) return
+    try {
+      const feed = await api.recommendations(12)
+      state.recommendations = feed.items ?? []
+      recommendationsReady.value = true
+    } catch (error) {
+      errors.report(error, 'market:recommendations')
+    }
+  }
+
+  async function dismissRecommendation(productId: string) {
+    state.recommendations = state.recommendations.filter((p) => p.id !== productId)
+    try {
+      await api.dismissRecommendation(productId)
+    } catch (error) {
+      errors.report(error, 'market:dismissRecommendation')
+    }
+  }
+
+  function trackEvents(events: BehaviorEventInput[]) {
+    if (!events.length) return
+    api.reportEvents(events).catch(() => undefined)
+  }
+
+  function trackSearch(keyword: string) {
+    const text = keyword.trim()
+    if (!text) return
+    trackEvents([{ type: 'search', targetType: 'keyword', content: text }])
+  }
+
+  /** 推荐曝光去重上报，用于 Agent 后续评估推荐效果 */
+  function trackImpressions(products: Product[]) {
+    const fresh = products.filter((p) => !impressed.has(p.id))
+    if (!fresh.length) return
+    fresh.forEach((p) => impressed.add(p.id))
+    trackEvents(fresh.map((p) => ({ type: 'rec_impression' as const, targetType: 'product', targetId: p.id })))
+  }
+
+  function trackRecClick(productId: string) {
+    trackEvents([{ type: 'rec_click', targetType: 'product', targetId: productId }])
   }
 
   /* ---------------------------------------------------------------- 消息 */
@@ -473,7 +532,7 @@ export const useMarketStore = defineStore('market', () => {
     return user
   }
 
-  async function uploadImage(file: File, scene: 'product' | 'avatar' = 'product'): Promise<StoredImage> {
+  async function uploadImage(file: File, scene: 'product' | 'avatar' | 'post' | 'banner' = 'product'): Promise<StoredImage> {
     return api.uploadImage(file, scene)
   }
 
@@ -532,6 +591,13 @@ export const useMarketStore = defineStore('market', () => {
     toast('公告已撤下', 'warn')
   }
 
+  async function saveContentSettings(input: ContentSettings) {
+    const saved = await api.saveContentSettings(input)
+    state.contentSettings = saved
+    toast('轮换速度设置已保存')
+    return saved
+  }
+
   return {
     state,
     ready,
@@ -555,6 +621,12 @@ export const useMarketStore = defineStore('market', () => {
     logout,
     refreshStats,
     loadAdminOrders,
+    loadRecommendations,
+    dismissRecommendation,
+    trackEvents,
+    trackSearch,
+    trackImpressions,
+    trackRecClick,
     toggleFavorite,
     addProduct,
     updateProduct,
@@ -594,5 +666,6 @@ export const useMarketStore = defineStore('market', () => {
     removeBanner,
     addNotice,
     removeNotice,
+    saveContentSettings,
   }
 })

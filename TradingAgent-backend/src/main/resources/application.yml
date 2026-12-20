@@ -24,8 +24,8 @@ spring:
     time-zone: Asia/Shanghai
   servlet:
     multipart:
-      max-file-size: 6MB
-      max-request-size: 30MB
+      max-file-size: 50MB
+      max-request-size: 60MB
 
 mybatis-plus:
   configuration:
@@ -50,6 +50,7 @@ app:
     root: ./uploads
     public-prefix: /uploads
     max-size-mb: 5
+    video-max-size-mb: 50
     max-dimension: 1600
 
 logging:

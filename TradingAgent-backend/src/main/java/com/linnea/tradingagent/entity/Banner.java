@@ -16,6 +16,7 @@ public class Banner {
     private String title;
     private String sub;
     private String tone;
+    private String imageUrl;
     @JsonProperty("on")
     @TableField("on_air")
     private Boolean active;

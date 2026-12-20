@@ -23,7 +23,7 @@
 CREATE DATABASE tranding DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-启动时自动执行 `src/main/resources/db/schema.sql`（`CREATE TABLE IF NOT EXISTS`），空库会自动写入演示数据（用户、商品、订单、求购、帖子、会话、评价、举报、轮播、公告、示例 Agent 任务）。已有数据库缺少新字段时，`DatabaseMigration` 会在启动时自动补齐。
+启动时自动执行 `src/main/resources/db/schema.sql`（`CREATE TABLE IF NOT EXISTS`），空库会自动写入演示数据：1 个审核员（`admin`）+ 5 个普通账号（2 买家 / 2 卖家 / 1 用户）+ 500 条商品，以及订单、求购、广场帖子、会话、评价、举报、轮播、公告和示例 Agent 任务。已有数据库缺少新字段时，`DatabaseMigration` 会在启动时自动补齐。
 
 ### 2. 配置环境变量
 
@@ -174,6 +174,8 @@ java -jar target/TradingAgent-0.0.1-SNAPSHOT.jar
 | DELETE | `/api/banners/{id}` | 删除轮播 |
 | GET / POST | `/api/notices` | 公告列表 / 新增 |
 | DELETE | `/api/notices/{id}` | 删除公告 |
+| GET | `/api/content/settings` | 获取轮播切换间隔与公告跑马灯时长（秒） |
+| PUT | `/api/content/settings` | 保存轮播 / 公告轮换速度设置 |
 
 ### 私聊
 
@@ -190,9 +192,10 @@ java -jar target/TradingAgent-0.0.1-SNAPSHOT.jar
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/files/images?scene=product\|avatar` | 上传图片，服务端校验格式/尺寸并压缩，生成缩略图 |
+| POST | `/api/files/images?scene=product\|avatar\|post\|banner` | 上传图片，服务端校验格式/尺寸并压缩，生成缩略图 |
+| POST | `/api/files/videos?scene=post\|product` | 上传视频（MP4 / WebM / MOV，默认上限 50MB） |
 
-图片保存在 `app.storage.root` 下按 `yyyy/MM` 分目录存放，通过 `/uploads/**` 静态访问（缓存 1 小时）。
+图片与视频保存在 `app.storage.root` 下按 `yyyy/MM` 分目录存放，通过 `/uploads/**` 静态访问（缓存 1 小时）。
 
 ### 自主交易 Agent（小谦）
 
@@ -208,6 +211,7 @@ java -jar target/TradingAgent-0.0.1-SNAPSHOT.jar
 | POST | `/api/agent/tasks/{taskId}/abort` | 取消任务 |
 | PATCH | `/api/agent/tasks/{taskId}` | 调整预算 / 期限后重跑 |
 | POST | `/api/agent/tasks/{taskId}/restart` | 重开任务 |
+| POST | `/api/agent/tasks/{taskId}/wanted-decision?publish=` | 未找到商品时，用户决定是否发布求购 |
 | GET | `/api/agent/summary` | 顶栏统计（处理中 / 待确认 / 已省） |
 | GET | `/api/agent/seller/negotiations` | 卖家视角：被议价的商品记录 |
 
@@ -224,16 +228,20 @@ SSE 事件（`text/event-stream`）：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/moderation/publish-check` | 发布预检，返回 `pass / suggest / block` 与命中规则 |
-| POST | `/api/moderation/chat-check` | 聊天合规检查（不阻断，返回建议或拦截） |
-| GET | `/api/moderation/queue` | 审查台队列 |
-| GET | `/api/moderation/snapshot/{productId}` | 发布快照与纠纷字段比对 |
+| POST | `/api/moderation/publish-check` | 发布预检：硬规则 + LLM 语义审核，返回 `pass / suggest / block`、证据与置信度 |
+| POST | `/api/moderation/post-check` | 广场帖子预检（文案规则 + 媒体数量/时长/来源校验 + 语义审核） |
+| POST | `/api/moderation/chat-check` | 聊天合规检查（结合最近对话上下文，不阻断，返回建议或拦截） |
+| GET | `/api/moderation/queue` | 审查台队列（含证据、置信度、来源、人工反馈） |
+| POST | `/api/moderation/findings/{id}/feedback` | 人工复核反馈（`confirmed` / `false_positive`），回流校准语义审核 |
+| GET | `/api/moderation/snapshot/{productId}` | 真实快照与当前商品的字段级差异比对 |
 
 ### 监控 Agent
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/monitor/tasks/{taskId}/health` | 任务健康度与异常标记 |
+| GET | `/api/monitor/tasks/{taskId}/health` | 任务健康度：实时卖家指标、快照漂移、让步异常、纠纷风险 |
+| GET | `/api/monitor/alerts` | 风险观察队列（异步写入的内容/挂售/议价/订单/私聊风险） |
+| POST | `/api/monitor/alerts/{id}/feedback` | 人工反馈（`confirmed` / `false_positive`），回流校准归因 |
 
 ### 运营后台
 

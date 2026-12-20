@@ -61,7 +61,7 @@ public class ProductController {
 
     @PostMapping("/products/{id}/view")
     public ApiResponse<Void> view(@PathVariable String id) {
-        productService.incrementViews(id);
+        productService.recordView(AuthContext.requireUserId(), id);
         return ApiResponse.ok();
     }
 
@@ -83,13 +83,14 @@ public class ProductController {
 
     @DeleteMapping("/admin/products/{id}")
     public ApiResponse<Void> adminDelete(@PathVariable String id) {
-        productService.adminDelete(id);
+        productService.adminDelete(AuthContext.requireUserId(), id);
         return ApiResponse.ok();
     }
 
     @PatchMapping("/products/{id}/status")
     public ApiResponse<Product> status(@PathVariable String id, @RequestBody Map<String, String> body) {
-        return ApiResponse.ok(productService.updateStatus(id, body.getOrDefault("status", "on")));
+        return ApiResponse.ok(productService.updateStatus(
+                AuthContext.requireUserId(), id, body.getOrDefault("status", "on")));
     }
 
     @GetMapping("/favorites")

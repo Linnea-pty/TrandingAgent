@@ -46,4 +46,28 @@ public class AdminController {
     public ApiResponse<Order> cancel(@PathVariable String id) {
         return ApiResponse.ok(orderService.cancel(AuthContext.requireUserId(), id, true));
     }
+
+    /** 运营后台 · 用户管理详情页的画像信息 */
+    @GetMapping("/users/{id}/profile")
+    public ApiResponse<Map<String, Object>> userProfile(@PathVariable String id) {
+        return ApiResponse.ok(adminService.userProfile(AuthContext.requireUserId(), id));
+    }
+
+    /** 审核端 · 风险观察详情：告警 + 目标对象（含议价过程） */
+    @GetMapping("/monitor/alerts/{id}")
+    public ApiResponse<Map<String, Object>> alertDetail(@PathVariable String id) {
+        return ApiResponse.ok(adminService.alertDetail(AuthContext.requireUserId(), id));
+    }
+
+    /** 审核端 · 审核记录详情：完整审核结论 + 提交内容 + 关联上下文 */
+    @GetMapping("/moderation/findings/{id}")
+    public ApiResponse<Map<String, Object>> findingDetail(@PathVariable String id) {
+        return ApiResponse.ok(adminService.findingDetail(AuthContext.requireUserId(), id));
+    }
+
+    /** 审核端 · 订单对应的 Agent 议价过程 */
+    @GetMapping("/orders/{id}/negotiation")
+    public ApiResponse<Map<String, Object>> orderNegotiation(@PathVariable String id) {
+        return ApiResponse.ok(adminService.orderNegotiation(AuthContext.requireUserId(), id));
+    }
 }
